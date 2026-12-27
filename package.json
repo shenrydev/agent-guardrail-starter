@@ -1,0 +1,50 @@
+{
+  "name": "agent-guardrail-starter",
+  "version": "0.1.0",
+  "description": "A plan, limits, approval, a receipt and an undo between an automated agent and changes to CRM records. Works on CSV exports. No dependencies, no network.",
+  "license": "MIT",
+  "author": "Sean Henry",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shenrydev/agent-guardrail-starter.git"
+  },
+  "homepage": "https://github.com/shenrydev/agent-guardrail-starter#readme",
+  "bugs": {
+    "url": "https://github.com/shenrydev/agent-guardrail-starter/issues"
+  },
+  "bin": {
+    "guardrail": "bin/guardrail.js"
+  },
+  "files": [
+    "bin",
+    "lib",
+    "sample",
+    "skills",
+    "SECURITY.md",
+    "CHANGELOG.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test",
+    "prepublishOnly": "node --test"
+  },
+  "keywords": [
+    "crm",
+    "ai-agents",
+    "agent",
+    "guardrails",
+    "human-in-the-loop",
+    "approval",
+    "undo",
+    "audit-trail",
+    "dry-run",
+    "csv",
+    "cli",
+    "data-quality",
+    "revops",
+    "sales-ops",
+    "gtm-engineering"
+  ]
+}
