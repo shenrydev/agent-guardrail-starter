@@ -1,0 +1,31 @@
+Account ID,Account Name,Website,Phone,Owner,Stage,Industry,Annual Revenue,Billing Email
+A-1001,Alder Ridge Outfitters,alderridge.example,555-0110,Dana Whitfield,Prospect,Retail,790000,billing@alderridge.example
+A-1002,Brightside Dental Group,brightsidedental.example,555-0111,Marcus Oyelaran,Customer,Healthcare,310000,billing@brightsidedental.example
+A-1003,Cobalt Harbor Logistics,cobaltharbor.example,555-0112,Priya Raman,Churned,Logistics,950000,billing@cobaltharbor.example
+A-1004,Dunmore Fabrication,dunmorefabrication.example,555-0113,Tom Halloran,Customer,Manufacturing,3600000,billing@dunmorefabrication.example
+A-1005,Eastfield Veterinary,eastfieldveterinary.example,555-0114,Dana Whitfield,Prospect,Healthcare,180000,billing@eastfieldveterinary.example
+A-1006,Fernhill Brewing Supply,fernhillbrewing.example,555-0115,Marcus Oyelaran,Customer,Food and Beverage,240000,billing@fernhillbrewing.example
+A-1007,Granite Peak Roofing,granitepeak.example,555-0116,Priya Raman,Prospect,Construction,1850000,billing@granitepeak.example
+A-1008,Harborlight Print Co,harborlightprint.example,555-0117,Tom Halloran,Customer,Printing,240000,billing@harborlightprint.example
+A-1009,Ironwood Tool Rental,ironwoodtool.example,555-0118,Dana Whitfield,Churned,Equipment Rental,790000,billing@ironwoodtool.example
+A-1010,Juniper Lane Bakery,juniperlane.example,555-0119,Marcus Oyelaran,Customer,Food and Beverage,2400000,billing@juniperlane.example
+A-1011,Kestrel Point Marine,kestrelpoint.example,,Priya Raman,Prospect,Marine,180000,billing@kestrelpoint.example
+A-1012,Lakeshore Fitness Club,lakeshorefitness.example,555-0121,Tom Halloran,Customer,Fitness,1850000,billing@lakeshorefitness.example
+A-1013,Maple Hollow Farms,maplehollow.example,555-0122,Dana Whitfield,Prospect,Agriculture,450000,billing@maplehollow.example
+A-1014,"Northgate Paper, Inc.",northgatepaper.example,555-0123,Marcus Oyelaran,Customer,Wholesale,180000,billing@northgatepaper.example
+A-1015,Oakmont Pet Supply,oakmontpet.example,555-0124,Priya Raman,Churned,Retail,240000,billing@oakmontpet.example
+A-1016,Pinecrest Learning Center,pinecrestlearning.example,555-0125,Tom Halloran,Customer,Education,950000,billing@pinecrestlearning.example
+A-1017,Quarry Road Cycles,quarryroad.example,555-0126,Dana Whitfield,Prospect,Retail,950000,billing@quarryroad.example
+A-1018,Riverbend Auto Glass,riverbendauto.example,555-0127,Marcus Oyelaran,Customer,Automotive,240000,billing@riverbendauto.example
+A-1019,Silverline Courier,silverlinecourier.example,555-0128,Priya Raman,Prospect,Logistics,450000,billing@silverlinecourier.example
+A-1020,Tamarack Home Health,tamarackhome.example,555-0129,Tom Halloran,Customer,Healthcare,240000,billing@tamarackhome.example
+A-1021,Upland Solar Works,uplandsolar.example,555-0130,Dana Whitfield,Churned,Energy,1850000,billing@uplandsolar.example
+A-1022,Vantage Point Surveying,vantagepoint.example,555-0131,Marcus Oyelaran,Customer,Professional Services,950000,billing@vantagepoint.example
+A-1023,Westbrook Flooring,westbrookflooring.example,555-0132,Priya Raman,Prospect,Construction,180000,billing@westbrookflooring.example
+A-1024,Yarrow Creek Nursery,yarrowcreek.example,555-0133,Tom Halloran,Customer,Agriculture,2400000,billing@yarrowcreek.example
+A-1025,Zephyr Hill Coffee,zephyrhill.example,555-0134,Dana Whitfield,Prospect,Food and Beverage,240000,billing@zephyrhill.example
+A-1026,"Bellwether Freight, LLC",bellwetherfreight.example,555-0135,Marcus Oyelaran,Customer,Logistics,450000,billing@bellwetherfreight.example
+A-1027,Copperleaf Accounting,copperleafaccounting.example,555-0136,Priya Raman,Churned,Professional Services,3600000,billing@copperleafaccounting.example
+A-1028,Driftwood Event Hire,driftwoodevent.example,555-0137,Tom Halloran,Customer,Events,3600000,billing@driftwoodevent.example
+A-1029,Elmstead Pharmacy,elmsteadpharmacy.example,555-0138,Dana Whitfield,Prospect,Healthcare,2400000,billing@elmsteadpharmacy.example
+A-1030,Foxglove Interiors,foxgloveinteriors.example,555-0139,Marcus Oyelaran,Customer,Design,180000,billing@foxgloveinteriors.example

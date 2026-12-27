@@ -1,0 +1,15 @@
+{
+  "id_column": "Account ID",
+  "max_changes": 25,
+  "max_records": 15,
+  "max_percent_of_records": 50,
+  "allowed_fields": ["Owner", "Stage", "Phone", "Industry", "Billing Email", "Website"],
+  "protected_fields": ["Account Name", "Annual Revenue"],
+  "forbid_blanking": ["Owner", "Stage", "Billing Email"],
+  "allowed_values": {
+    "Owner": ["Dana Whitfield", "Marcus Oyelaran", "Priya Raman", "Tom Halloran"],
+    "Stage": ["Prospect", "Customer", "Churned"]
+  },
+  "require_reason": true,
+  "min_reason_length": 10
+}

@@ -1,0 +1,13 @@
+record_id,field,old_value,new_value,reason,approved
+A-1003,Owner,Priya Raman,Tom Halloran,Logistics accounts moved to Tom in the territory change,
+A-1005,Stage,Prospect,Customer,Signed order form received on the last call,
+A-1011,Phone,,555-0120,Main line taken from the signed contract,
+A-1014,Industry,Wholesale,Paper and Packaging,Matches how the account describes itself,
+A-1009,Annual Revenue,790000,1250000,Estimate from a news article,
+A-1007,Stage,Customer,Churned,No reply to the renewal notice,
+A-1019,Owner,Priya Raman,Sam Okafor,New rep takes the courier accounts,
+A-1021,Billing Email,billing@uplandsolar.example,,Mail to this address bounced,
+A-1026,Owner,Marcus Oyelaran,Tom Halloran,,
+A-1026,Website,bellwetherfreight.example,bellwether-freight.example,Site moved to the new domain,
+A-1015,Stage,Churned,Customer,Came back on a new annual contract,
+A-1023,Billing Email,billing@westbrookflooring.example,accounts@westbrookflooring.example,Customer asked for invoices at the new address,
