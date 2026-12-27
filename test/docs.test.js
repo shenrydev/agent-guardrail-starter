@@ -9,7 +9,8 @@ const { version } = require("../package.json");
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
 const files = ["--rules", sample("rules.json"), "--data", sample("accounts.csv")];
 // The README shows paths as typed from the repository folder.
-const asTyped = (text) => text.split(root + path.sep).join("").split(path.sep).join("/");
+// Markdown output writes a backslash as two, so a Windows path is put back to one before it is compared.
+const asTyped = (text) => text.split("\\\\").join("\\").split(root + path.sep).join("").split(path.sep).join("/");
 
 test("the README shows the real output of check on the sample plan", () => {
   const result = guardrail("check", sample("plan.csv"), ...files);
