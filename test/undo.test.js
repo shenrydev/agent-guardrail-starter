@@ -43,6 +43,19 @@ test("undo restores the exact bytes of awkward files: quotes that were not neede
   assert.ok(fs.readFileSync(at("restored.csv")).equals(Buffer.from(data, "utf8")));
 });
 
+test("undo puts back the text of a cell as it was, not a tidied form of it", (t) => {
+  // Cells a tidy writer would quote or trim: padding without quotes, a quote
+  // in the middle of a plain cell, and text after a closing quote.
+  const data = 'ID,Note,Owner\n1,  padded  ,Dana\n2,mid"quote,Marcus\n3,"quoted"tail,Priya\n';
+  const rows = [["1", "Note", "  padded  ", "a", "why", "yes"], ["2", "Note", 'mid"quote', "b", "why", "yes"], ["3", "Note", "quotedtail", "c", "why", "yes"]];
+  const at = applied(t, { data, rows, rules: JSON.stringify({ id_column: "ID" }) });
+  assert.equal(fs.readFileSync(at("new.csv"), "utf8"), "ID,Note,Owner\n1,a,Dana\n2,b,Marcus\n3,\"c\",Priya\n");
+  const result = undo(at);
+  assert.equal(result.code, 0);
+  assert.doesNotMatch(result.out, /Made safe/);
+  assert.ok(fs.readFileSync(at("restored.csv")).equals(Buffer.from(data, "utf8")));
+});
+
 test("undo restores the exact bytes of semicolon and tab files", (t) => {
   [";", "\t"].forEach((d) => {
     const data = ["ID", "Name", "Owner"].join(d) + "\r\n" + ["1", '"A' + d + 'cme"', "Dana"].join(d) + "\r\n" + ["2", "Bolt", "Marcus"].join(d) + "\r\n";
