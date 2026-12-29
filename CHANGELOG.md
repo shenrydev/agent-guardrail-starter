@@ -2,6 +2,31 @@
 
 What changed in each version of Agent Guardrail Starter, newest first. Written from the commit history.
 
+## 0.2.0 (2026-12-29)
+
+An approval now runs out, so an approved plan cannot be applied long after a person read it, against data that has moved on.
+
+Added
+
+- `approve` stamps each approved row with the time, in a new plan column `approved_at`, and prints it. Rows that were not picked get no time, and a time already in the plan does not survive.
+- `approve` with `--rules` and `--data` also records the SHA-256 of the data file, in a new plan column `approved_data_sha256`, and says when the approval runs out.
+- A new rule, `max_plan_age_hours`: how old an approval may be when `apply` runs. A number above 0 and up to 8760, where part of an hour is fine. The default is 24 when the rules do not set it. `false` turns the limit off, and only the word `false` does. `guardrail init` and the sample rules now set it to 24.
+- `apply` refuses an approval older than the limit, and one given on a data file whose SHA-256 has since changed. It says why, writes nothing and exits 1. This comes before the row checks and applies to `--dry-run` too. With `--json` the reason is in `refused`: `plan_expired`, `data_changed_since_approval`, `approval_time_missing`, `approval_malformed` or `approval_in_future`.
+- `apply` refuses an approval time that is not exactly as `approve` writes it, and one more than five minutes ahead of the machine's clock.
+- `check` and `preview` report the approval: when it was given, how old it is and the limit, or why `apply` would refuse it. `check --approved-only` exits 1 on an approval `apply` would refuse. `--json` carries the same facts under `approval`.
+- A successful `apply` prints the age of the approval and the limit it used. The receipt records `approved_at` next to `applied_at`.
+
+Changed
+
+- A plan with approved rows and no approval time is refused by `apply` while there is an age limit, because its age is not known. This covers a plan approved with 0.1.0 and a `yes` typed in by hand. Run `approve` again, or set `"max_plan_age_hours": false` in the rules to use such plans as before. `check`, `preview` and `approve` read these plans as before.
+- A rules file could only make a run stricter. That is still true of every rule but `max_plan_age_hours`, which can raise the limit or turn it off. SECURITY.md says so.
+- The approved plan from `approve` has one or two more columns, so its SHA-256 differs from what 0.1.0 would save for the same rows.
+
+Unchanged
+
+- The check of each row's old value, `stale_old_value`, runs as before.
+- Receipts from 0.1.0 still work with `undo`. An undo has no age limit.
+
 ## 0.1.0 (2026-12-27)
 
 First version. It works on CSV files on your machine and never connects to a CRM.

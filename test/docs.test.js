@@ -3,7 +3,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
-const { root, sample, guardrail, workspace } = require("../support/helpers.js");
+const { root, sample, guardrail, guardrailAt, workspace } = require("../support/helpers.js");
 const { version } = require("../package.json");
 
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
@@ -22,23 +22,75 @@ test("the README shows the real Markdown output of check on the sample plan", ()
   assert.ok(read("README.md").includes(asTyped(result.out)));
 });
 
+// The README shows runs made at a real time. Each approval prints its time, so
+// a test reads that time from the README and sets the clock to it. The hash of
+// an approved file depends on its approval time, and this makes it the same.
+const approvalTimes = () => read("README.md").match(/(?<=^Approved at: )\S+$/gm);
+const HOUR = 60 * 60 * 1000;
+
 test("the README shows the real numbers of the walkthrough", (t) => {
   const at = workspace(t);
   const readme = read("README.md");
-  const approved = guardrail("approve", sample("plan-clean.csv"), "--all", "--out", at("approved.csv"));
-  const applied = guardrail("apply", at("approved.csv"), ...files, "--out", at("accounts-new.csv"), "--receipt", at("receipt.json"));
-  const undone = guardrail("undo", at("receipt.json"), "--data", at("accounts-new.csv"), "--out", at("accounts-restored.csv"));
+  const when = Date.parse(approvalTimes()[0]);
+  assert.ok(Number.isFinite(when));
+  const approved = guardrailAt(when, "approve", sample("plan-clean.csv"), "--all", ...files, "--out", at("approved.csv"));
+  const dry = guardrailAt(when, "apply", at("approved.csv"), ...files, "--dry-run");
+  const applied = guardrailAt(when, "apply", at("approved.csv"), ...files, "--out", at("accounts-new.csv"), "--receipt", at("receipt.json"));
+  const undone = guardrailAt(when, "undo", at("receipt.json"), "--data", at("accounts-new.csv"), "--out", at("accounts-restored.csv"));
+  assert.deepEqual([approved.code, dry.code, applied.code, undone.code], [0, 0, 0, 0]);
   const lines = approved.out.split("\n").concat(applied.out.split("\n"), undone.out.split("\n"));
-  lines.filter((line) => /^(Approved|SHA-256|Applied|Skipped|Original data|Changed data|Restored)/.test(line)).forEach((line) => assert.ok(readme.includes(line), line));
-  assert.ok(lines.length > 10);
+  const shown = lines.filter((line) => /^(Approved|SHA-256|apply |Approval|Applied|Skipped|Original data|Changed data|Restored|The plan file|This is)/.test(line));
+  assert.equal(shown.length, 15);
+  shown.forEach((line) => assert.ok(readme.includes(line), line));
+  assert.ok(readme.includes("```\n" + dry.out + "\n```"), "the dry run");
+
+  // The receipt in the README is the one from this run.
+  const receipt = JSON.parse(fs.readFileSync(at("receipt.json"), "utf8"));
+  assert.ok(readme.includes(`"approved_at": "${receipt.approved_at}"`));
+  assert.ok(readme.includes(`"tool_version": "${version}"`));
+  [receipt.data.sha256, receipt.plan.sha256, receipt.rules.sha256, receipt.output.sha256].forEach((sha) => assert.ok(readme.includes(`"sha256": "${sha}"`), sha));
+});
+
+test("the README shows what apply really says 25 hours after the approval, and what preview says right after it", (t) => {
+  const at = workspace(t);
+  const readme = read("README.md");
+  const when = Date.parse(approvalTimes()[0]);
+  guardrailAt(when, "approve", sample("plan-clean.csv"), "--all", ...files, "--out", at("approved.csv"));
+  const late = guardrailAt(when + 25 * HOUR, "apply", at("approved.csv"), ...files, "--out", at("accounts-new.csv"), "--receipt", at("receipt.json"));
+  assert.equal(late.code, 1);
+  assert.match(late.out, /^Refused: The plan was approved 25 hours ago/);
+  assert.ok(readme.includes("```\n" + late.out + "\n```"));
+  assert.equal(fs.existsSync(at("accounts-new.csv")), false);
+
+  const preview = guardrailAt(when, "preview", at("approved.csv"), ...files, "--label", "Account Name").out.split("\n");
+  const summary = preview.slice(preview.indexOf("") + 1, preview.indexOf("", preview.indexOf("") + 1));
+  assert.equal(summary.length, 4);
+  assert.match(summary[2], /^Approval: .* less than a minute old\. Limit: 24 hours\.$/);
+  assert.ok(readme.includes(summary.join("\n")));
 });
 
 test("the README shows the real output of init and of the checked approval", (t) => {
   const readme = read("README.md");
   assert.ok(readme.includes(guardrail("init").out));
   const at = workspace(t);
-  const partial = guardrail("approve", sample("plan.csv"), "--all", ...files, "--out", at("approved-partial.csv"));
+  const times = approvalTimes();
+  assert.equal(times.length, 2);
+  const partial = guardrailAt(Date.parse(times[1]), "approve", sample("plan.csv"), "--all", ...files, "--out", at("approved-partial.csv"));
+  assert.equal(partial.code, 1);
   partial.out.split("\n").filter((line) => !line.startsWith("Saved:")).forEach((line) => assert.ok(readme.includes(line), line));
+});
+
+test("the README names the default age limit the code uses, and the sample rules and the starter set it", () => {
+  const rules = require("../lib/rules.js");
+  const readme = read("README.md");
+  assert.equal(rules.DEFAULT_MAX_AGE_HOURS, 24);
+  assert.ok(readme.includes("Default 24."));
+  assert.equal(JSON.parse(fs.readFileSync(sample("rules.json"), "utf8")).max_plan_age_hours, 24);
+  assert.match(guardrail("--help").out, /max_plan_age_hours in the rules, 24 hours by default/);
+  ["plan_expired", "data_changed_since_approval", "approval_time_missing", "approval_malformed", "approval_in_future"].forEach((code) => {
+    assert.ok(readme.includes("`" + code + "`"), code);
+    assert.ok(read("lib/cli.js").includes('"' + code + '"'), code);
+  });
 });
 
 test("the README lists every violation code the check can give, and every rule", () => {
@@ -62,13 +114,32 @@ test("the README and --help name every command and exit code", () => {
   });
 });
 
-test("the README lists the nine tools of the series and links only to the owner's site and GitHub", () => {
+test("the README lists every other tool of the series, gives no count of them, and links only to the owner's site and GitHub", () => {
   const readme = read("README.md");
-  assert.match(readme, /This is one of nine open source tools/);
+  assert.match(readme, /This is one of a series of open source tools\./);
+  assert.doesNotMatch(readme, /one of (\d+|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen) /i);
   const rows = readme.split("\n").filter((line) => /^\| \[.+\]\(https:\/\/seankhenry\.com\/tools\//.test(line));
-  assert.equal(rows.length, 8);
-  assert.ok(readme.includes("| [Dedupe CLI](https://seankhenry.com/tools/dedupe-cli) |"));
-  assert.ok(readme.includes("[Source](https://github.com/shenrydev/Dedupe-CLI)"));
+  const tools = [
+    ["Speed-to-Lead Calculator", "speed-to-lead-calculator", "speed-to-lead-calculator"],
+    ["CRM Dedupe Auditor", "crm-dedupe-auditor", "crm-dedupe-auditor"],
+    ["Rev Share and Payout Calculator", "rev-share-payout-calculator", "rev-share-payout-calculator"],
+    ["Dedupe CLI", "dedupe-cli", "Dedupe-CLI"],
+    ["GTM Agent Skills", "gtm-agent-skills", "gtm-agent-skills"],
+    ["GTM MCP Server", "gtm-mcp-server", "GTMMCPserver"],
+    ["RevOps Plugin for Claude Code", "revops-plugin", "RevOpspluginforClaudeCode"],
+    ["Awesome GTM Engineering", "awesome-gtm-engineering", "awesome-gtm-engineering"],
+    ["GTM Systems Scorecard", "gtm-systems-scorecard", "GTM-Systems-Scorecard"],
+    ["ICP Account Scorer", "icp-account-scorer", "ICP-account-scorer"],
+    ["Reverse Funnel Calculator", "reverse-funnel-calculator", "reverse-funnel-calculator"],
+    ["Pipeline Coverage Calculator", "pipeline-coverage-calculator", "pipeline-coverage-calculator"],
+  ];
+  assert.equal(rows.length, tools.length);
+  tools.forEach(([name, page, repo], index) => {
+    assert.ok(rows[index].startsWith(`| [${name}](https://seankhenry.com/tools/${page}) | `), name);
+    assert.ok(rows[index].endsWith(` | [Source](https://github.com/shenrydev/${repo}) |`), name);
+  });
+  // This tool is not in its own list.
+  rows.forEach((row) => assert.doesNotMatch(row, /agent-guardrail-starter/));
   (readme.match(/https?:\/\/[^\s)>"]+/g) || []).forEach((link) => {
     assert.match(link, /^https:\/\/(seankhenry\.com|github\.com\/shenrydev\/|nodejs\.org$)/, link);
   });
