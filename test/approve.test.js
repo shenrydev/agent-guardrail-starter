@@ -131,7 +131,7 @@ test("--rules and --data go together on approve", (t) => {
 test("a plan with no approved column gets one", (t) => {
   const at = workspace(t, { "plan.csv": "record_id,field,old_value,new_value,reason\n1,Owner,Dana,Priya,why\n" });
   assert.equal(guardrail("approve", at("plan.csv"), "--all", "--out", at("approved.csv")).code, 0);
-  assert.deepEqual(csv.parse(fs.readFileSync(at("approved.csv"), "utf8")).headers, ["record_id", "field", "old_value", "new_value", "reason", "approved"]);
+  assert.deepEqual(csv.parse(fs.readFileSync(at("approved.csv"), "utf8")).headers, ["record_id", "field", "old_value", "new_value", "reason", "approved", "approved_at"]);
 });
 
 test("formula-like cells in a plan are made safe in the approved copy, and the copy still checks and applies", (t) => {

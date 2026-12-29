@@ -37,7 +37,7 @@ test("undo gives back a file that is byte for byte the original export", (t) => 
 test("undo restores the exact bytes of awkward files: quotes that were not needed, a byte order mark, mixed line endings, no final line break", (t) => {
   const data = '\ufeff"ID","Name","Owner","Note"\r\n"1","Acme, Inc.","Dana",""\n"2","Bolt","Marcus","say ""hi"""\r\n\r\n"3","Crane","Priya","  x  "';
   const rows = [["1", "Owner", "Dana", "Priya", "why", "yes"], ["1", "Note", "", "filled in", "why", "yes"], ["2", "Note", '"say ""hi"""', "plain", "why", "yes"], ["3", "Note", "  x  ", "", "why", "yes"]];
-  const at = applied(t, { data, rows, rules: JSON.stringify({ id_column: "ID" }) });
+  const at = applied(t, { data, rows, rules: JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
   assert.notEqual(fs.readFileSync(at("new.csv"), "utf8"), data);
   assert.equal(undo(at).code, 0);
   assert.ok(fs.readFileSync(at("restored.csv")).equals(Buffer.from(data, "utf8")));
@@ -48,7 +48,7 @@ test("undo puts back the text of a cell as it was, not a tidied form of it", (t)
   // in the middle of a plain cell, and text after a closing quote.
   const data = 'ID,Note,Owner\n1,  padded  ,Dana\n2,mid"quote,Marcus\n3,"quoted"tail,Priya\n';
   const rows = [["1", "Note", "  padded  ", "a", "why", "yes"], ["2", "Note", 'mid"quote', "b", "why", "yes"], ["3", "Note", "quotedtail", "c", "why", "yes"]];
-  const at = applied(t, { data, rows, rules: JSON.stringify({ id_column: "ID" }) });
+  const at = applied(t, { data, rows, rules: JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
   assert.equal(fs.readFileSync(at("new.csv"), "utf8"), "ID,Note,Owner\n1,a,Dana\n2,b,Marcus\n3,\"c\",Priya\n");
   const result = undo(at);
   assert.equal(result.code, 0);
@@ -59,7 +59,7 @@ test("undo puts back the text of a cell as it was, not a tidied form of it", (t)
 test("undo restores the exact bytes of semicolon and tab files", (t) => {
   [";", "\t"].forEach((d) => {
     const data = ["ID", "Name", "Owner"].join(d) + "\r\n" + ["1", '"A' + d + 'cme"', "Dana"].join(d) + "\r\n" + ["2", "Bolt", "Marcus"].join(d) + "\r\n";
-    const at = applied(t, { data, rows: [["1", "Owner", "Dana", "Pri" + d + "ya", "why", "yes"]], rules: JSON.stringify({ id_column: "ID" }) });
+    const at = applied(t, { data, rows: [["1", "Owner", "Dana", "Pri" + d + "ya", "why", "yes"]], rules: JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
     assert.equal(undo(at).code, 0);
     assert.ok(fs.readFileSync(at("restored.csv")).equals(Buffer.from(data, "utf8")));
   });

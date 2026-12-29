@@ -41,7 +41,19 @@ function planText(rows) {
 
 const DATA = ["ID,Name,Owner,Stage,Phone", "1,Acme,Dana,Prospect,555-0101", "2,Bolt,Marcus,Customer,555-0102", "3,Crane,Priya,Churned,", "4,Delta,Dana,Customer,555-0104"].join("\n") + "\n";
 
-const RULES = JSON.stringify({ id_column: "ID", protected_fields: ["Name"], require_reason: true });
+// Most tests type "yes" into a plan by hand, which carries no approval time,
+// so these rules turn the age limit off. The tests of the limit itself, in
+// test/expiry.test.js, use TIMED_RULES and plans saved by "approve".
+const RULES = JSON.stringify({ id_column: "ID", protected_fields: ["Name"], require_reason: true, max_plan_age_hours: false });
+const TIMED_RULES = JSON.stringify({ id_column: "ID", protected_fields: ["Name"], require_reason: true });
+
+// The same as guardrail, with the clock set to the given time.
+function guardrailAt(time, ...argv) {
+  const out = [];
+  const err = [];
+  const code = run(argv, { out: (line) => out.push(line), err: (line) => err.push(line), now: () => new Date(time) });
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
 
 function everyFile(dir, found) {
   found = found || [];
@@ -54,4 +66,4 @@ function everyFile(dir, found) {
   return found;
 }
 
-module.exports = { root, sample, guardrail, tempDir, workspace, planText, PLAN_HEADER, DATA, RULES, FIXED_TIME, everyFile };
+module.exports = { root, sample, guardrail, tempDir, workspace, planText, PLAN_HEADER, DATA, RULES, TIMED_RULES, FIXED_TIME, everyFile, guardrailAt };

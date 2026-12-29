@@ -8,7 +8,7 @@ const read = (text) => plan.fromTable(csv.parse(text));
 test("a plan row becomes one change, numbered the way a spreadsheet numbers it", () => {
   const parsed = read("record_id,field,old_value,new_value,reason,approved\nA-1,Owner,Dana,Priya,Territory change,yes\nA-2,Stage,Open,Closed,Signed,\n");
   assert.equal(parsed.ok, true);
-  assert.deepEqual(parsed.changes[0], { row: 2, recordId: "A-1", field: "Owner", oldValue: "Dana", newValue: "Priya", reason: "Territory change", approved: true, approvedBad: false });
+  assert.deepEqual(parsed.changes[0], { row: 2, recordId: "A-1", field: "Owner", oldValue: "Dana", newValue: "Priya", reason: "Territory change", approved: true, approvedBad: false, approvedAt: "", approvedDataSha: "" });
   assert.equal(parsed.changes[1].row, 3);
   assert.equal(parsed.changes[1].approved, false);
 });
@@ -64,8 +64,8 @@ test("extra columns are kept and ignored, and a second column of the same name d
 
 test("withApproval writes yes for the chosen rows and no for every other row", () => {
   const parsed = read("record_id,field,old_value,new_value,reason,approved\nA-1,Owner,a,b,why,yes\nA-2,Owner,a,b,why,\n");
-  const rows = plan.withApproval(parsed, (change) => change.recordId === "A-2");
-  assert.deepEqual(rows[0], ["record_id", "field", "old_value", "new_value", "reason", "approved"]);
+  const rows = plan.withApproval(parsed, (change) => change.recordId === "A-2", { at: "2026-01-02T03:04:05.000Z", dataSha: "" });
+  assert.deepEqual(rows[0], ["record_id", "field", "old_value", "new_value", "reason", "approved", "approved_at"]);
   assert.equal(rows[1][5], "no");
   assert.equal(rows[2][5], "yes");
   assert.equal(parsed.rows[0][5], "yes", "the plan that was read is not changed");
@@ -73,7 +73,10 @@ test("withApproval writes yes for the chosen rows and no for every other row", (
 
 test("withApproval adds the approved column when the plan has none", () => {
   const parsed = read("record_id,field,old_value,new_value\nA-1,Owner,a,b\n");
-  assert.deepEqual(plan.withApproval(parsed, () => true), [["record_id", "field", "old_value", "new_value", "approved"], ["A-1", "Owner", "a", "b", "yes"]]);
+  assert.deepEqual(plan.withApproval(parsed, () => true, { at: "2026-01-02T03:04:05.000Z", dataSha: "" }), [
+    ["record_id", "field", "old_value", "new_value", "approved", "approved_at"],
+    ["A-1", "Owner", "a", "b", "yes", "2026-01-02T03:04:05.000Z"],
+  ]);
 });
 
 test("the plan header is the six columns in order", () => {

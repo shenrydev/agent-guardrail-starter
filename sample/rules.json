@@ -11,5 +11,6 @@
     "Stage": ["Prospect", "Customer", "Churned"]
   },
   "require_reason": true,
-  "min_reason_length": 10
+  "min_reason_length": 10,
+  "max_plan_age_hours": 24
 }

@@ -77,5 +77,5 @@ test("the sample walkthrough: approve, apply 8 changes, then undo gives back the
 
 test("the sample rules file reads back with every rule in it", () => {
   const rules = JSON.parse(fs.readFileSync(sample("rules.json"), "utf8"));
-  assert.deepEqual(Object.keys(rules), ["id_column", "max_changes", "max_records", "max_percent_of_records", "allowed_fields", "protected_fields", "forbid_blanking", "allowed_values", "require_reason", "min_reason_length"]);
+  assert.deepEqual(Object.keys(rules), ["id_column", "max_changes", "max_records", "max_percent_of_records", "allowed_fields", "protected_fields", "forbid_blanking", "allowed_values", "require_reason", "min_reason_length", "max_plan_age_hours"]);
 });

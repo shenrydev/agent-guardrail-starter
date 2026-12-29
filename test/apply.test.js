@@ -88,9 +88,9 @@ test("a stale plan is refused: the data changed after the plan was written", (t)
 });
 
 test("the limits count approved rows only", (t) => {
-  const at = files(t, null, { "rules.json": JSON.stringify({ id_column: "ID", max_changes: 2 }) });
+  const at = files(t, null, { "rules.json": JSON.stringify({ id_column: "ID", max_changes: 2, max_plan_age_hours: false }) });
   assert.equal(apply(at).code, 0);
-  const over = files(t, null, { "rules.json": JSON.stringify({ id_column: "ID", max_changes: 1 }) });
+  const over = files(t, null, { "rules.json": JSON.stringify({ id_column: "ID", max_changes: 1, max_plan_age_hours: false }) });
   const result = apply(over);
   assert.equal(result.code, 1);
   assert.match(result.out, /Whole plan {2}too_many_changes/);
@@ -141,7 +141,7 @@ test("--plan-sha256 lets apply run only on the exact file that was approved", (t
 test("every byte outside the changed cells is kept: quotes, spacing, line endings and the byte order mark", (t) => {
   const data = '\ufeffID;Name;Owner;Note\r\n1;"Acme; Inc.";"Dana";  spaced  \r\n\r\n2;Bolt;Marcus;"say ""hi"""\r\n3;Crane;Priya;last';
   const plan = planText([["1", "Owner", "Dana", "Priya", "why", "yes"], ["3", "Note", "last", "a;b", "why", "yes"]]);
-  const at = files(t, null, { "plan.csv": plan, "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID" }) });
+  const at = files(t, null, { "plan.csv": plan, "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
   assert.equal(apply(at).code, 0);
   const expected = data.replace('"Dana"', '"Priya"').replace(/last$/, '"a;b"');
   assert.equal(fs.readFileSync(at("new.csv"), "utf8"), expected);
@@ -186,7 +186,7 @@ test("a data file that is not valid UTF-8 is refused, because it could not be wr
 
 test("non-ASCII text in the data survives a run untouched", (t) => {
   const data = "ID,Name,Owner\n1,Café Zoë 東京,Dana\n2,Bolt,Marcus\n";
-  const at = files(t, [["2", "Owner", "Marcus", "Zoë", "why", "yes"]], { "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID" }) });
+  const at = files(t, [["2", "Owner", "Marcus", "Zoë", "why", "yes"]], { "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
   assert.equal(apply(at).code, 0);
   assert.equal(fs.readFileSync(at("new.csv"), "utf8"), data.replace("Marcus", "Zoë"));
 });
