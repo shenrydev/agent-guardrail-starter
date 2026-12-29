@@ -7,7 +7,7 @@ const cli = require("../lib/cli.js");
 const csv = require("../lib/csv.js");
 const cells = require("../lib/cells.js");
 const hash = require("../lib/hash.js");
-const { root, sample, guardrail, tempDir, workspace, planText, DATA, RULES, everyFile } = require("../support/helpers.js");
+const { root, sample, guardrail, guardrailAt, tempDir, workspace, planText, DATA, RULES, FIXED_TIME, everyFile } = require("../support/helpers.js");
 
 const read = (name) => fs.readFileSync(path.join(root, name), "utf8");
 const sources = ["bin/guardrail.js"].concat(fs.readdirSync(path.join(root, "lib")).map((name) => "lib/" + name));
@@ -33,7 +33,7 @@ test("the published package holds only the program, the samples, the skill and t
   assert.deepEqual(pkg.files, ["bin", "lib", "sample", "skills", "SECURITY.md", "CHANGELOG.md"]);
   assert.deepEqual(pkg.bin, { guardrail: "bin/guardrail.js" });
   assert.equal(pkg.engines.node, ">=20");
-  assert.equal(pkg.version, "0.1.0");
+  assert.equal(pkg.version, "0.2.0");
   assert.match(pkg.repository.url, /^git\+https:\/\/github\.com\/shenrydev\/agent-guardrail-starter\.git$/);
   const security = read("SECURITY.md");
   sources.forEach((file) => assert.ok(security.includes("`" + file + "`"), `SECURITY.md does not list ${file}`));
@@ -237,7 +237,7 @@ function hostileFiles(t) {
     [`9${bad}`, "Owner", `a${bad}`, `b${bad}`, "", `may${bad}be`],
     [`3${bad}`, "Owner", "Priya", `Dana${bad}`, "ok", "yes"],
   ]);
-  const rules = JSON.stringify({ id_column: "ID", allowed_values: { Owner: ["Dana", `Priya${bad}`, `Dana${bad}`] }, require_reason: true });
+  const rules = JSON.stringify({ id_column: "ID", allowed_values: { Owner: ["Dana", `Priya${bad}`, `Dana${bad}`] }, require_reason: true, max_plan_age_hours: false });
   return workspace(t, { "plan.csv": plan, "data.csv": data, "rules.json": rules });
 }
 
@@ -317,7 +317,7 @@ test("every cell this tool writes into a CSV is made safe, and plain signed numb
     ["7", "Amount", "11", "-40", "why", "yes"],
     ["1", "Amount", "5", "+12.5", "why", "yes"],
   ];
-  const at = workspace(t, { "plan.csv": planText(rows), "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID" }) });
+  const at = workspace(t, { "plan.csv": planText(rows), "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
   const result = guardrail("apply", at("plan.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--out", at("new.csv"), "--receipt", at("receipt.json"));
   assert.equal(result.code, 0);
   assert.match(result.out, /Made safe: 5 new values/);
@@ -351,7 +351,7 @@ test("the approved plan and the empty plan are saved through the safe serializer
 
 test("cells the plan does not touch are copied byte for byte, so undo is exact even when the export holds formula-like cells", (t) => {
   const data = "ID,Note,Owner\n1,=SUM(A1:A2),Dana\n2,@handle,Marcus\n3,-dash,Priya\n";
-  const at = workspace(t, { "plan.csv": planText([["2", "Owner", "Marcus", "Priya", "why", "yes"]]), "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID" }) });
+  const at = workspace(t, { "plan.csv": planText([["2", "Owner", "Marcus", "Priya", "why", "yes"]]), "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
   assert.equal(guardrail("apply", at("plan.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--out", at("new.csv"), "--receipt", at("receipt.json")).code, 0);
   assert.equal(fs.readFileSync(at("new.csv"), "utf8"), data.replace("Marcus", "Priya"));
   assert.equal(guardrail("undo", at("receipt.json"), "--data", at("new.csv"), "--out", at("restored.csv")).code, 0);
@@ -360,7 +360,7 @@ test("cells the plan does not touch are copied byte for byte, so undo is exact e
 
 test("undo never writes a formula-like cell, even one that was in the original, and says the file then differs", (t) => {
   const data = "ID,Note,Owner\n1,=SUM(A1:A2),Dana\n2,x,Marcus\n";
-  const at = workspace(t, { "plan.csv": planText([["1", "Note", "=SUM(A1:A2)", "plain note", "why", "yes"], ["2", "Owner", "Marcus", "Priya", "why", "yes"]]), "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID" }) });
+  const at = workspace(t, { "plan.csv": planText([["1", "Note", "=SUM(A1:A2)", "plain note", "why", "yes"], ["2", "Owner", "Marcus", "Priya", "why", "yes"]]), "data.csv": data, "rules.json": JSON.stringify({ id_column: "ID", max_plan_age_hours: false }) });
   assert.equal(guardrail("apply", at("plan.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--out", at("new.csv"), "--receipt", at("receipt.json")).code, 0);
   const result = guardrail("undo", at("receipt.json"), "--data", at("new.csv"), "--out", at("restored.csv"));
   assert.equal(result.code, 0);
@@ -420,7 +420,7 @@ test("a plan changed after it was approved is refused when its hash is given, an
 
 test("headers and JSON keys named after object internals are only names", (t) => {
   const data = "__proto__,constructor,prototype,toString\n1,a,b,c\n2,d,e,f\n";
-  const rules = '{"id_column":"__proto__","protected_fields":["prototype"],"allowed_values":{"constructor":["ok","__proto__"],"toString":["x"]},"forbid_blanking":["constructor"]}';
+  const rules = '{"id_column":"__proto__","protected_fields":["prototype"],"allowed_values":{"constructor":["ok","__proto__"],"toString":["x"]},"forbid_blanking":["constructor"],"max_plan_age_hours":false}';
   const rows = [["1", "constructor", "a", "ok", "why", "yes"], ["2", "constructor", "d", "__proto__", "why", "yes"], ["1", "toString", "c", "x", "why", "yes"], ["2", "prototype", "e", "z", "why", ""], ["1", "__proto__", "1", "9", "why", ""]];
   const at = workspace(t, { "plan.csv": planText(rows), "data.csv": data, "rules.json": rules });
   const checked = guardrail("check", at("plan.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--json");
@@ -456,13 +456,75 @@ test("option names cannot reach built-in object properties", () => {
   ["__proto__", "constructor", "toString"].forEach((command) => assert.equal(guardrail(command, "p.csv").code, 2));
 });
 
-test("a rules file can only make a run stricter: it cannot name a file, approve a row or turn on --force", (t) => {
+test("a rules file cannot name a file, approve a row or turn on --force", (t) => {
   ["out", "receipt", "data", "plan", "force", "approved", "dry_run", "allow_changed", "plan_sha256"].forEach((key) => {
     const at = workspace(t, { "plan.csv": planText([["1", "Owner", "Dana", "Priya", "why", ""]]), "data.csv": DATA, "rules.json": JSON.stringify({ id_column: "ID", [key]: "x" }) });
     const result = guardrail("apply", at("plan.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--out", at("n.csv"), "--receipt", at("r.json"));
     assert.equal(result.code, 2, key);
     assert.equal(fs.existsSync(at("n.csv")), false);
   });
+});
+
+test("the only check a rules file can turn off is the age limit on an approval, and only with the word false", (t) => {
+  // A plan as version 0.1.0 approved it: a yes and no approval time.
+  const at = workspace(t, { "plan.csv": planText([["1", "Owner", "Dana", "Priya", "why", "yes"]]), "data.csv": DATA });
+  const apply = (limit) => {
+    fs.writeFileSync(at("rules.json"), `{"id_column":"ID","max_plan_age_hours":${limit}}`);
+    return guardrail("apply", at("plan.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--out", at("n.csv"), "--receipt", at("r.json"));
+  };
+  // Anything that might be meant as "off" but is not the word false stops the run as a mistake.
+  ["0", "null", '""', '"false"', '"off"', "true", "-1", "[]", "{}", "8761", "1e999"].forEach((limit) => {
+    const result = apply(limit);
+    assert.equal(result.code, 2, limit);
+    assert.match(result.err, /"max_plan_age_hours" must be a number above 0 and up to 8760, or false to turn the age limit off\./);
+    assert.equal(fs.existsSync(at("n.csv")), false);
+  });
+  // With a limit, by a number or by leaving the rule out, the plan is refused: its age is not known.
+  ["24", "8760", "0.001"].forEach((limit) => {
+    assert.equal(apply(limit).code, 1, limit);
+    assert.equal(fs.existsSync(at("n.csv")), false);
+  });
+  fs.writeFileSync(at("rules.json"), '{"id_column":"ID"}');
+  const byDefault = guardrail("apply", at("plan.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--out", at("n.csv"), "--receipt", at("r.json"));
+  assert.equal(byDefault.code, 1);
+  assert.match(byDefault.out, /has no approval time/);
+  assert.equal(fs.existsSync(at("n.csv")), false);
+  // Only false lets it through, and the run says the limit is off.
+  const off = apply("false");
+  assert.equal(off.code, 0);
+  assert.match(off.out, /No age limit: the rules turn it off\./);
+  // No command line option touches the limit.
+  assert.doesNotMatch(guardrail("--help").out, /--(max-age|no-expiry|ignore-age|allow-expired|allow-old)/);
+  assert.equal(guardrail("apply", at("plan.csv"), "--allow-expired").code, 2);
+});
+
+test("an approval cannot be kept alive by its own cells: no time, a future time and a changed data file are all refused", (t) => {
+  const at = workspace(t, { "plan.csv": planText([["1", "Owner", "Dana", "Priya", "why", ""]]), "data.csv": DATA, "rules.json": JSON.stringify({ id_column: "ID" }) });
+  const files = ["--rules", at("rules.json"), "--data", at("data.csv")];
+  const approved = guardrail("approve", at("plan.csv"), "--all", ...files, "--out", at("approved.csv"));
+  assert.equal(approved.code, 0);
+  const text = fs.readFileSync(at("approved.csv"), "utf8");
+  const stamp = FIXED_TIME.toISOString();
+  assert.ok(text.includes(stamp));
+  const run = (now) => guardrailAt(now, "apply", at("approved.csv"), ...files, "--out", at("n.csv"), "--receipt", at("r.json"));
+  const later = FIXED_TIME.getTime() + 48 * 60 * 60 * 1000;
+  assert.match(run(later).out, /^Refused: The plan was approved 2 days ago/);
+  // Each way of editing the stamp so that it looks young fails too.
+  [text.replace(stamp, ""), text.replace(stamp, "2999-01-01T00:00:00.000Z"), text.replace(stamp, "never"), text.replace(stamp, new Date(later).toISOString().slice(0, 19) + "Z")].forEach((edited) => {
+    fs.writeFileSync(at("approved.csv"), edited);
+    const result = run(later);
+    assert.equal(result.code, 1);
+    assert.match(result.out, /^Refused: /);
+    assert.equal(fs.existsSync(at("n.csv")), false);
+    assert.equal(fs.existsSync(at("r.json")), false);
+  });
+  // A fresh approval on a data file that then changes is refused as well.
+  fs.writeFileSync(at("approved.csv"), text);
+  fs.writeFileSync(at("data.csv"), DATA + "5,Echo,Dana,Prospect,555-0105\n");
+  const moved = run(FIXED_TIME.getTime());
+  assert.equal(moved.code, 1);
+  assert.match(moved.out, /The data file is not the one the plan was approved against/);
+  assert.equal(fs.existsSync(at("n.csv")), false);
 });
 
 test("nothing is written by check, preview, a dry run or a refused run", (t) => {
