@@ -405,7 +405,9 @@ test("a plan changed after it was approved is refused when its hash is given, an
   const approved = guardrail("approve", at("plan.csv"), "--records", "1", "--out", at("approved.csv"));
   const sha = /SHA-256: ([0-9a-f]{64})/.exec(approved.out)[1];
   // Someone, or something, flips the second row to yes after the approval.
-  fs.writeFileSync(at("approved.csv"), fs.readFileSync(at("approved.csv"), "utf8").replace("why,no", "why,yes"));
+  const saved = fs.readFileSync(at("approved.csv"), "utf8");
+  assert.ok(saved.includes("why,no,,"));
+  fs.writeFileSync(at("approved.csv"), saved.replace("why,no,,", "why,yes,2026-01-02T03:04:05.000Z,none"));
   const base = ["apply", at("approved.csv"), "--rules", at("rules.json"), "--data", at("data.csv"), "--out", at("new.csv"), "--receipt", at("receipt.json")];
   const refused = guardrail(...base, "--plan-sha256", sha);
   assert.equal(refused.code, 1);
@@ -416,6 +418,11 @@ test("a plan changed after it was approved is refused when its hash is given, an
   const receipt = JSON.parse(fs.readFileSync(at("receipt.json"), "utf8"));
   assert.notEqual(receipt.plan.sha256, sha);
   assert.equal(receipt.plan.sha256, hash.sha256(fs.readFileSync(at("approved.csv"))));
+  // A bare yes, with the two approval cells left blank, is refused even without the hash.
+  fs.writeFileSync(at("approved.csv"), saved.replace("why,no,,", "why,yes,,"));
+  const bare = guardrail(...base, "--force");
+  assert.equal(bare.code, 1);
+  assert.match(bare.out, /^Refused: The approved rows do not agree on the data file they were approved against\./);
 });
 
 test("headers and JSON keys named after object internals are only names", (t) => {

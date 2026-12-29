@@ -29,7 +29,8 @@ const table = (file) => csv.parse(fs.readFileSync(file, "utf8"));
 const rulesWith = (limit) => JSON.stringify({ id_column: "ID", protected_fields: ["Name"], max_plan_age_hours: limit });
 // A plan as approve would save it, with any text in the approval cells.
 const stamped = (rows) => [PLAN_HEADER + ",approved_at,approved_data_sha256"].concat(rows.map((row) => row.join(","))).join("\n") + "\n";
-const stampedRow = (time, sha) => ["1", "Owner", "Dana", "Priya", "Territory change", "yes", time, sha || ""];
+// With no second argument the data cell holds the word none: approved without a data file.
+const stampedRow = (time, sha) => ["1", "Owner", "Dana", "Priya", "Territory change", "yes", time, sha === undefined ? "none" : sha];
 
 test("the rules: the age limit is 24 hours unless the rules say otherwise, and only the word false turns it off", () => {
   const parse = (value) => rules.parse(JSON.stringify(value));
@@ -98,8 +99,8 @@ test("approve stamps the approved rows with the time on the clock, and the other
   assert.match(result.out, /^Approved at: 2026-03-10T09:00:00\.000Z$/m);
   assert.match(result.out, /apply refuses this file once the approval is older than "max_plan_age_hours" in the rules, 24 hours unless the rules say otherwise\./);
   const saved = table(at("approved.csv"));
-  assert.deepEqual(saved.headers, ["record_id", "field", "old_value", "new_value", "reason", "approved", "approved_at"]);
-  assert.deepEqual(saved.rows.map((row) => row.slice(5)), [["yes", T0_TEXT], ["no", ""], ["yes", T0_TEXT]]);
+  assert.deepEqual(saved.headers, ["record_id", "field", "old_value", "new_value", "reason", "approved", "approved_at", "approved_data_sha256"]);
+  assert.deepEqual(saved.rows.map((row) => row.slice(5)), [["yes", T0_TEXT, "none"], ["no", "", ""], ["yes", T0_TEXT, "none"]]);
 });
 
 test("approve with --rules and --data also records the SHA-256 of the data file, and says when the approval runs out", (t) => {
@@ -127,16 +128,156 @@ test("a time, a hash or a formula typed into the plan before approval does not s
   const at = files(t, { "plan.csv": planned });
   assert.equal(approveAt(T0, at, "--records", "1").code, 0);
   const saved = table(at("approved.csv"));
-  assert.deepEqual(saved.rows.map((row) => row.slice(5)), [["yes", T0_TEXT, ""], ["no", "", ""]]);
+  assert.deepEqual(saved.rows.map((row) => row.slice(5)), [["yes", T0_TEXT, "none"], ["no", "", ""]]);
   assert.equal(applyAt(T0 + HOUR, at).code, 0);
 });
 
-test("approving an approved file again gives it the new time and drops a data hash that was not checked again", (t) => {
+test("approving an approved file again without a data file gives it the new time, writes the word none and says the binding is gone", (t) => {
   const at = files(t);
   approveAt(T0, at, "--all", ...withRules(at));
   const again = guardrailAt(T0 + 30 * HOUR, "approve", at("approved.csv"), "--all", "--out", at("again.csv"));
   assert.equal(again.code, 0);
-  table(at("again.csv")).rows.forEach((row) => assert.deepEqual(row.slice(5), ["yes", "2026-03-11T15:00:00.000Z", ""]));
+  table(at("again.csv")).rows.forEach((row) => assert.deepEqual(row.slice(5), ["yes", "2026-03-11T15:00:00.000Z", "none"]));
+  assert.match(again.out, /^Not bound to a data file: the plan named one before, and this approval does not\. apply will take any data file that passes the check\. To bind it, run approve with --rules and --data\.$/m);
+  assert.doesNotMatch(again.out, /Approved against data SHA-256|apply also refuses it if the data file/);
+  // Approved once more with the data file, it is bound again and the line is gone.
+  const bound = guardrailAt(T0 + 31 * HOUR, "approve", at("again.csv"), "--all", ...withRules(at), "--out", at("bound.csv"));
+  assert.doesNotMatch(bound.out, /Not bound/);
+  const sha = hash.sha256(fs.readFileSync(at("data.csv")));
+  table(at("bound.csv")).rows.forEach((row) => assert.equal(row[7], sha));
+});
+
+test("approve without a data file always writes the data column, with the word none, and says the approval is not bound", (t) => {
+  const at = files(t);
+  const result = approveAt(T0, at, "--records", "1");
+  assert.equal(result.code, 0);
+  assert.match(result.out, /^Not bound to a data file: no --data was given\. apply will take any data file that passes the check\. To bind it, run approve with --rules and --data\.$/m);
+  const saved = table(at("approved.csv"));
+  assert.equal(saved.headers[7], "approved_data_sha256");
+  assert.deepEqual(saved.rows.map((row) => row[7]), ["none", "", ""]);
+
+  const applied = applyAt(T0 + HOUR, at);
+  assert.equal(applied.code, 0);
+  assert.match(applied.out, /^Approval: 2026-03-10T09:00:00\.000Z, 1 hour old\. Limit: 24 hours\. Not bound to a data file: the approval names none, so any data file that passes the check is accepted\.$/m);
+  const json = JSON.parse(applyAt(T0 + HOUR, at, "--json", "--force").out);
+  assert.deepEqual([json.approval.data_bound, json.approval.data_sha256], [false, null]);
+  const checked = guardrailAt(T0 + HOUR, "check", at("approved.csv"), ...withRules(at));
+  assert.match(checked.out, /Limit: 24 hours\. Not bound to a data file:/);
+  assert.match(guardrailAt(T0 + HOUR, "preview", at("approved.csv"), ...withRules(at), "--format", "markdown").out, /Not bound to a data file:/);
+});
+
+test("a bound approval says nothing about being unbound, and --json says it is bound", (t) => {
+  const at = files(t);
+  approveAt(T0, at, "--all", ...withRules(at));
+  const applied = applyAt(T0 + HOUR, at);
+  assert.equal(applied.code, 0);
+  assert.match(applied.out, /^Approval: 2026-03-10T09:00:00\.000Z, 1 hour old\. Limit: 24 hours\.$/m);
+  assert.doesNotMatch(applied.out, /Not bound/);
+  const json = JSON.parse(applyAt(T0 + HOUR, at, "--json", "--force").out);
+  assert.deepEqual([json.approval.data_bound, json.approval.data_sha256], [true, hash.sha256(fs.readFileSync(at("data.csv")))]);
+});
+
+// The header and rows of a saved plan, with one change made to them.
+const edited = (file, change) => {
+  const saved = table(file);
+  const rows = [saved.headers].concat(saved.rows);
+  return csv.serialize(change(rows)) + "\n";
+};
+// A different export: one record more, and no cell the plan touches is changed.
+const OTHER_DATA = DATA + "5,Echo,Dana,Prospect,555-0105\n";
+
+test("blanking the data hash cells does not unbind an approval: apply refuses the plan, with or without an age limit", (t) => {
+  [TIMED_RULES, RULES].forEach((rulesText) => {
+    const at = files(t, { "rules.json": rulesText });
+    assert.equal(approveAt(T0, at, "--all", ...withRules(at)).code, 0);
+    const column = table(at("approved.csv")).headers.indexOf("approved_data_sha256");
+    assert.equal(column, 7);
+    fs.writeFileSync(at("approved.csv"), edited(at("approved.csv"), (rows) => rows.map((row, index) => (index === 0 ? row : row.map((cell, place) => (place === column ? "" : cell))))));
+    fs.writeFileSync(at("data.csv"), OTHER_DATA);
+    const result = applyAt(T0 + MINUTE, at);
+    assert.equal(result.code, 1);
+    assert.equal(
+      result.out,
+      'Refused: Plan row 2 is approved but its approved_data_sha256 cell is blank. approve writes the SHA-256 of the data file there, or the word none, so a blank cell means it was removed. Check the plan against the data and run "guardrail approve" again. Nothing was written.'
+    );
+    wroteNothing(at);
+    const json = JSON.parse(applyAt(T0 + MINUTE, at, "--json").out);
+    assert.deepEqual([json.ok, json.refused, json.state, json.data_bound], [false, "approval_data_missing", "data_missing", false]);
+    wroteNothing(at);
+    assert.equal(guardrailAt(T0 + MINUTE, "apply", at("approved.csv"), ...withRules(at), "--dry-run").code, 1);
+    assert.equal(guardrailAt(T0 + MINUTE, "check", at("approved.csv"), ...withRules(at), "--approved-only").code, 1);
+    assert.match(guardrailAt(T0 + MINUTE, "check", at("approved.csv"), ...withRules(at)).out, /Approval: not usable\. Plan row 2 is approved but its approved_data_sha256 cell is blank\./);
+    // Blanking only some of the cells is refused too.
+    fs.writeFileSync(at("data.csv"), DATA);
+    assert.equal(approveAt(T0, at, "--all", ...withRules(at), "--force").code, 0);
+    fs.writeFileSync(at("approved.csv"), edited(at("approved.csv"), (rows) => rows.map((row, index) => (index === 2 ? row.map((cell, place) => (place === column ? "" : cell)) : row))));
+    assert.match(applyAt(T0 + MINUTE, at).out, /^Refused: The approved rows do not agree on the data file they were approved against\./);
+    wroteNothing(at);
+  });
+});
+
+test("removing the data hash column from an approved plan does not unbind it either", (t) => {
+  [TIMED_RULES, RULES].forEach((rulesText) => {
+    const at = files(t, { "rules.json": rulesText });
+    assert.equal(approveAt(T0, at, "--all", ...withRules(at)).code, 0);
+    fs.writeFileSync(at("approved.csv"), edited(at("approved.csv"), (rows) => rows.map((row) => row.slice(0, 7))));
+    assert.deepEqual(table(at("approved.csv")).headers.slice(5), ["approved", "approved_at"]);
+    fs.writeFileSync(at("data.csv"), OTHER_DATA);
+    const result = applyAt(T0 + MINUTE, at);
+    assert.equal(result.code, 1);
+    assert.equal(
+      result.out,
+      'Refused: Plan row 2 has an approval time but the plan has no approved_data_sha256 column. approve writes both, so the column was removed. Check the plan against the data and run "guardrail approve" again. Nothing was written.'
+    );
+    assert.equal(JSON.parse(applyAt(T0 + MINUTE, at, "--json").out).refused, "approval_data_missing");
+    wroteNothing(at);
+  });
+});
+
+test("a plan with neither approval column goes by the age limit rule, and when it is used the run says it is not bound", (t) => {
+  // What version 0.1.0 saved, or a yes typed by hand: no time and no data hash.
+  const old = planText([["1", "Owner", "Dana", "Priya", "Territory change", "yes"]]);
+  const at = files(t, { "approved.csv": old });
+  const refused = applyAt(T0, at);
+  assert.equal(refused.code, 1);
+  assert.match(refused.out, /^Refused: Plan row 2 is approved but has no approval time/);
+  wroteNothing(at);
+  fs.writeFileSync(at("rules.json"), RULES);
+  const applied = applyAt(T0, at);
+  assert.equal(applied.code, 0);
+  assert.match(applied.out, /^Approval: no approval time in the plan\. No age limit: the rules turn it off\. Not bound to a data file: the approval names none, so any data file that passes the check is accepted\.$/m);
+  // With the data column there and blank, the same plan is refused even with the limit off.
+  const blank = files(t, { "approved.csv": stamped([["1", "Owner", "Dana", "Priya", "Territory change", "yes", "", ""]]), "rules.json": RULES });
+  assert.match(applyAt(T0, blank).out, /^Refused: Plan row 2 is approved but its approved_data_sha256 cell is blank\./);
+  wroteNothing(blank);
+});
+
+test("the word none is read exactly, and what an editor of the approved file can still do is only what the security notes say", (t) => {
+  const sha = hash.sha256(Buffer.from(DATA, "utf8"));
+  ["None", "NONE", "no", "null", "-", "none.", "'none"].forEach((word) => {
+    const at = files(t, { "approved.csv": stamped([stampedRow(T0_TEXT, word)]) });
+    const result = applyAt(T0, at);
+    assert.equal(result.code, 1, word);
+    assert.match(result.out, /Plan row 2 has a data file SHA-256 that is not as approve writes it/, word);
+    wroteNothing(at);
+  });
+  // none on one approved row and a hash on another do not agree.
+  const mixed = files(t, { "approved.csv": stamped([stampedRow(T0_TEXT, sha), ["2", "Stage", "Customer", "Churned", "Did not renew", "yes", T0_TEXT, "none"]]) });
+  assert.match(applyAt(T0, mixed).out, /The approved rows do not agree on the data file/);
+  wroteNothing(mixed);
+  // Typing none over every hash does unbind the plan. The run says so, and --plan-sha256 catches the edit.
+  const at = files(t);
+  const approved = approveAt(T0, at, "--all", ...withRules(at));
+  const planSha = /^SHA-256: ([0-9a-f]{64})$/m.exec(approved.out)[1];
+  fs.writeFileSync(at("approved.csv"), fs.readFileSync(at("approved.csv"), "utf8").split(sha).join("none"));
+  fs.writeFileSync(at("data.csv"), OTHER_DATA);
+  const caught = applyAt(T0 + MINUTE, at, "--plan-sha256", planSha);
+  assert.equal(caught.code, 1);
+  assert.match(caught.out, /is not the file that was approved/);
+  wroteNothing(at);
+  const result = applyAt(T0 + MINUTE, at);
+  assert.equal(result.code, 0);
+  assert.match(result.out, /Not bound to a data file: the approval names none/);
 });
 
 test("apply takes an approval up to the limit and refuses it one millisecond later, writing nothing", (t) => {
@@ -153,7 +294,7 @@ test("apply takes an approval up to the limit and refuses it one millisecond lat
 
   const onTime = applyAt(T0 + 24 * HOUR, at);
   assert.equal(onTime.code, 0);
-  assert.match(onTime.out, /^Approval: 2026-03-10T09:00:00\.000Z, 24 hours old\. Limit: 24 hours\.\nApplied: 3 changes to 3 records$/m);
+  assert.match(onTime.out, /^Approval: 2026-03-10T09:00:00\.000Z, 24 hours old\. Limit: 24 hours\. Not bound to a data file: the approval names none, so any data file that passes the check is accepted\.\nApplied: 3 changes to 3 records$/m);
 });
 
 test("the limit comes from the rules file, in whole hours or part of one", (t) => {
@@ -174,7 +315,7 @@ test("with the limit turned off in the rules, an old approval is applied, and th
   approveAt(T0, at);
   const result = applyAt(T0 + 400 * 24 * HOUR, at);
   assert.equal(result.code, 0);
-  assert.match(result.out, /^Approval: 2026-03-10T09:00:00\.000Z, 400 days old\. No age limit: the rules turn it off\.$/m);
+  assert.match(result.out, /^Approval: 2026-03-10T09:00:00\.000Z, 400 days old\. No age limit: the rules turn it off\. Not bound to a data file: the approval names none, so any data file that passes the check is accepted\.$/m);
 });
 
 test("a plan approved before approval times existed is refused while there is an age limit, and applied when the rules turn the limit off", (t) => {
@@ -192,7 +333,7 @@ test("a plan approved before approval times existed is refused while there is an
   fs.writeFileSync(at("rules.json"), RULES);
   const applied = applyAt(T0, at);
   assert.equal(applied.code, 0);
-  assert.match(applied.out, /^Approval: no approval time in the plan\. No age limit: the rules turn it off\.$/m);
+  assert.match(applied.out, /^Approval: no approval time in the plan\. No age limit: the rules turn it off\. Not bound to a data file: the approval names none, so any data file that passes the check is accepted\.$/m);
   assert.equal(Object.hasOwn(JSON.parse(fs.readFileSync(at("receipt.json"), "utf8")), "approved_at"), false);
 
   // Approving it again with this version is all it takes.
@@ -250,8 +391,8 @@ test("an approval time ahead of the clock is refused, with five minutes allowed 
 
 test("the age is counted from the oldest approved row, and one future row refuses the whole plan", (t) => {
   const rows = [
-    ["1", "Owner", "Dana", "Priya", "Territory change", "yes", "2026-03-09T08:00:00.000Z", ""],
-    ["2", "Stage", "Customer", "Churned", "Did not renew", "yes", T0_TEXT, ""],
+    ["1", "Owner", "Dana", "Priya", "Territory change", "yes", "2026-03-09T08:00:00.000Z", "none"],
+    ["2", "Stage", "Customer", "Churned", "Did not renew", "yes", T0_TEXT, "none"],
     ["3", "Phone", "", "555-0103", "From the contract", "no", "2020-01-01T00:00:00.000Z", ""],
   ];
   const at = files(t, { "approved.csv": stamped(rows) });
@@ -363,7 +504,7 @@ test("check reports the age of the approval, and fails on an expired one only wh
   const check = (time, ...more) => guardrailAt(time, "check", at("approved.csv"), ...withRules(at), ...more);
   const fresh = check(T0 + 3 * HOUR + 20 * MINUTE);
   assert.equal(fresh.code, 0);
-  assert.match(fresh.out, /Result: clean\. 3 rows checked, no violations\.\nApproval: 2026-03-10T09:00:00\.000Z, 3 hours 20 minutes old\. Limit: 24 hours\.$/);
+  assert.match(fresh.out, /Result: clean\. 3 rows checked, no violations\.\nApproval: 2026-03-10T09:00:00\.000Z, 3 hours 20 minutes old\. Limit: 24 hours\. Not bound to a data file: the approval names none, so any data file that passes the check is accepted\.$/);
   assert.equal(check(T0 + 3 * HOUR, "--approved-only").code, 0);
 
   const late = T0 + 25 * HOUR;
@@ -384,6 +525,7 @@ test("check reports the age of the approval, and fails on an expired one only wh
     age_hours: 25,
     max_age_hours: 24,
     data_sha256: null,
+    data_bound: false,
     message: 'The plan was approved 25 hours ago, at 2026-03-10T09:00:00.000Z. The rules allow 24 hours. Check the plan against the data and run "guardrail approve" again.',
   });
   const gatedJson = check(late, "--json", "--approved-only");
@@ -396,7 +538,7 @@ test("check on a plan with no approved row says nothing about an approval, as be
   const result = guardrailAt(T0, "check", at("plan.csv"), ...withRules(at));
   assert.equal(result.code, 0);
   assert.doesNotMatch(result.out, /Approval/);
-  assert.deepEqual(JSON.parse(guardrailAt(T0, "check", at("plan.csv"), ...withRules(at), "--json").out).approval, { state: "none", ok: true, approved_at: null, age_hours: null, max_age_hours: 24, data_sha256: null, message: "" });
+  assert.deepEqual(JSON.parse(guardrailAt(T0, "check", at("plan.csv"), ...withRules(at), "--json").out).approval, { state: "none", ok: true, approved_at: null, age_hours: null, max_age_hours: 24, data_sha256: null, data_bound: false, message: "" });
   assert.doesNotMatch(guardrailAt(T0, "preview", at("plan.csv"), ...withRules(at)).out, /Approval/);
 });
 
@@ -410,7 +552,7 @@ test("preview reports the age of the approval in text, Markdown and JSON, and us
   assert.match(text.out, /Approved so far: 3 of 3\nApproval: 2026-03-10T09:00:00\.000Z, 1 hour 30 minutes old\. Limit: 24 hours\.\nRows with a problem: 0/);
   assert.match(preview(T0 + 90 * MINUTE, "--rules", at("rules.json"), "--format", "markdown").out, /\n- Approval: 2026-03-10T09:00:00\.000Z, 1 hour 30 minutes old\. Limit: 24 hours\.\n/);
   const model = JSON.parse(preview(T0 + 90 * MINUTE, "--rules", at("rules.json"), "--json").out);
-  assert.deepEqual(model.approval, { state: "fresh", ok: true, approved_at: T0_TEXT, age_hours: 1.5, max_age_hours: 24, data_sha256: sha, message: "" });
+  assert.deepEqual(model.approval, { state: "fresh", ok: true, approved_at: T0_TEXT, age_hours: 1.5, max_age_hours: 24, data_sha256: sha, data_bound: true, message: "" });
 
   const bare = preview(T0 + 26 * HOUR, "--id", "ID");
   assert.equal(bare.code, 0, "preview is for reading and never gates");
@@ -456,7 +598,7 @@ test("a receipt from version 0.1.0, with no approval time, still reads and still
 });
 
 test("the approval columns are read under any letter case and spacing, like the others", (t) => {
-  const text = "Record ID,Field,Old Value,New Value,Reason,Approved,Approved At,Approved-Data-SHA256\n1,Owner,Dana,Priya,Territory change,yes," + T0_TEXT + ",\n";
+  const text = "Record ID,Field,Old Value,New Value,Reason,Approved,Approved At,Approved-Data-SHA256\n1,Owner,Dana,Priya,Territory change,yes," + T0_TEXT + ",none\n";
   const at = files(t, { "approved.csv": text });
   assert.equal(applyAt(T0 + HOUR, at).code, 0);
   assert.equal(applyAt(T0 + 25 * HOUR, at, "--force").code, 1);
@@ -474,9 +616,9 @@ test("a clock that gives no time stops the run with a message, and nothing is wr
   });
 });
 
-test("approvalOf states its rules in order: malformed, future, missing, expired, then the data file", () => {
-  const change = (row, approvedAt, approvedDataSha, approved) => ({ row, approved: approved !== false, approvedAt, approvedDataSha: approvedDataSha || "" });
-  const state = (changes, now, limit, sha) => plan.approvalOf(changes, now, limit, sha || "c".repeat(64)).state;
+test("approvalOf states its rules in order: malformed or no data cell, future, missing, expired, then the data file", () => {
+  const change = (row, approvedAt, approvedDataSha, approved) => ({ row, approved: approved !== false, approvedAt, approvedDataSha: approvedDataSha === undefined ? "none" : approvedDataSha });
+  const state = (changes, now, limit, sha, column) => plan.approvalOf(changes, now, limit, sha || "c".repeat(64), column !== false).state;
   assert.equal(state([], T0, 24), "none");
   assert.equal(state([change(2, T0_TEXT, "", false)], T0, 24), "none");
   assert.equal(state([change(2, T0_TEXT)], T0, 24), "fresh");
@@ -489,7 +631,22 @@ test("approvalOf states its rules in order: malformed, future, missing, expired,
   assert.equal(state([change(2, T0_TEXT, "d".repeat(64))], T0, 24), "data_changed");
   assert.equal(state([change(2, T0_TEXT, "c".repeat(64))], T0, 24), "fresh");
   assert.equal(state([change(2, "", "d".repeat(64))], T0, null), "data_changed");
-  const info = plan.approvalOf([change(2, T0_TEXT)], T0 - MINUTE, 24, "c".repeat(64));
+  // A blank data cell: refused when the plan has the column or the row has a time.
+  assert.equal(state([change(2, T0_TEXT, "")], T0, 24), "data_missing");
+  assert.equal(state([change(2, T0_TEXT, "")], T0, null), "data_missing");
+  assert.equal(state([change(2, T0_TEXT, "")], T0, 24, "", false), "data_missing");
+  assert.equal(state([change(2, T0_TEXT, "")], T0, null, "", false), "data_missing");
+  assert.equal(state([change(2, "", "")], T0, null), "data_missing");
+  assert.equal(state([change(2, "", "")], T0, null, "", false), "untimed");
+  assert.equal(state([change(2, "", "")], T0, 24), "missing");
+  assert.equal(state([change(2, "", "")], T0, 24, "", false), "missing");
+  assert.equal(state([change(2, T0_TEXT, "none"), change(3, "", "")], T0, 24), "missing");
+  assert.equal(state([change(2, T0_TEXT, "none"), change(3, "", "")], T0, null), "malformed");
+  assert.equal(state([change(2, "2999-01-01T00:00:00.000Z", "")], T0, 24), "data_missing");
+  assert.equal(state([change(2, "2020-01-01T00:00:00.000Z", "")], T0, 24), "data_missing");
+  assert.equal(plan.approvalOf([change(2, T0_TEXT)], T0, 24, "c".repeat(64), true).dataBound, false);
+  assert.equal(plan.approvalOf([change(2, T0_TEXT, "c".repeat(64))], T0, 24, "c".repeat(64), true).dataBound, true);
+  const info = plan.approvalOf([change(2, T0_TEXT)], T0 - MINUTE, 24, "c".repeat(64), true);
   assert.deepEqual([info.ok, info.ageMs], [true, 0], "inside the five minutes, the age is never negative");
   assert.equal(plan.CLOCK_SLACK_MS, 5 * MINUTE);
 });

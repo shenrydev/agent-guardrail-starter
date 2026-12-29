@@ -118,6 +118,8 @@ This tool changes a file, not the CRM. Loading the changed copy into the CRM is 
 - `apply` refuses because the plan was approved too long ago: the approval ran out. Do not change the rules or the approved file. Get a fresh export if the data may have moved, run the check on the original plan again, show the preview again, and ask the user to approve again. Then record the new approval and apply.
 - `apply` refuses because the data file is not the one the plan was approved against: the export changed after the approval, or you named a different file. Say which. If the export is newer, treat it like an approval that ran out: check, preview and ask again.
 - `apply` refuses because an approved row has no approval time: the file was approved with an older version of the tool, or a `yes` was typed in by hand. Ask the user to approve again. Do not type a time in.
+- `apply` refuses because an approved row has a blank `approved_data_sha256` cell, or the plan has no such column: the approved file was edited after the approval. Tell the user and ask them to approve again. Do not type a hash or the word `none` in.
+- `apply` goes on and says the approval is not bound to a data file: it was approved without `--data`. Tell the user, and when you record an approval yourself always pass `--rules` and `--data`.
 - `apply` says the approval time is later than the clock: tell the user. The machine's clock may be wrong.
 - To see how old an approval is without applying, run `guardrail check approved.csv --rules rules.json --data export.csv --approved-only`. Exit code 1 with a line that starts `Approval:` means `apply` would refuse it.
 - The tool refuses to write because a file exists: choose a new output name. Do not delete the user's file.

@@ -286,6 +286,8 @@ Saves a copy of the plan with the `approved` column set. It never edits the plan
 
 Each approved row is stamped with the time in a column named `approved_at`. Rows that were not picked get no time, and a time that was already in the plan does not survive. Approving an approved file again gives it the new time.
 
+Each approved row also gets a cell in a column named `approved_data_sha256`. Without `--data` it holds the word `none`, and the run says the approval is not bound to a data file: `apply` will take any data file that passes the check. That is also what happens when a file that was approved with `--data` is approved again without it. The run then says the plan named a data file before and this approval does not.
+
 - `--all` approves every row.
 - `--fields Owner,Stage` approves the rows that change those fields.
 - `--records A-1003,A-1005` approves the rows that change those records.
@@ -293,7 +295,7 @@ Each approved row is stamped with the time in a column named `approved_at`. Rows
 
 Rows that were not picked are written as `no`, even if the plan said `yes`. A field or record that no row of the plan names is refused as a typing mistake.
 
-Add `--rules` and `--data` and the rows are checked first. Rows that fail are left unapproved and listed, and a plan that is over a limit is not approved at all. The approved rows also get the SHA-256 of the data file, in a column named `approved_data_sha256`, and `apply` then refuses any other data file. On the sample plan with its five bad rows:
+Add `--rules` and `--data` and the rows are checked first. Rows that fail are left unapproved and listed, and a plan that is over a limit is not approved at all. The approved rows then get the SHA-256 of the data file in `approved_data_sha256` in place of the word `none`, and `apply` refuses any other data file. On the sample plan with its five bad rows:
 
 ```bash
 guardrail approve sample/plan.csv --all --rules sample/rules.json --data sample/accounts.csv --out approved-partial.csv
@@ -333,6 +335,8 @@ Runs the full check on the approved rows, and refuses to write anything if one o
 - An approved row with no approval time is refused while there is an age limit, because its age is not known. That covers a plan approved with version 0.1.0 and a `yes` typed in by hand. Run `approve` again, or set `max_plan_age_hours` to `false` in the rules to use such plans as before.
 - An approval time that is not as `approve` writes it is refused. So is one more than five minutes ahead of this machine's clock.
 - When the approval recorded the SHA-256 of a data file, `--data` must be that file, byte for byte. This holds with the age limit turned off too.
+- When the approval recorded the word `none`, it is not bound to a data file. `apply` goes on, and the line that starts with `Approval:` says "Not bound to a data file". With `--json` that is `"data_bound": false` under `approval`.
+- A blank `approved_data_sha256` cell on an approved row is refused when the plan has the column, and so is a plan whose approved rows have an approval time and no such column. `approve` always writes both, so blanking the hash or removing the column does not unbind an approval. With `--json` the reason is `approval_data_missing`. A plan with neither column goes by the rule on a missing approval time above, and when it is used it is not bound.
 - These checks come before the row checks, and in a dry run too. The exit code is 1 and nothing is written.
 - The limits in the rules count approved rows only.
 - The export is never changed. `--out` and `--receipt` can never be a file that was read, and never replace an existing file unless you pass `--force`.
@@ -416,9 +420,9 @@ A CSV file. One row is one cell change.
 | `reason` | Why. Needed unless the rules say otherwise. |
 | `approved` | `yes` or `no`. Blank means no. Only `yes` approves. |
 | `approved_at` | Written by `approve`: the time of the approval, in UTC, as `2026-12-29T00:33:57.863Z`. Leave it out of a plan you write. |
-| `approved_data_sha256` | Written by `approve` when it is given `--data`: the SHA-256 of that data file. |
+| `approved_data_sha256` | Written by `approve`: the SHA-256 of the data file it was given with `--data`, or the word `none` when it was given none. Leave it out of a plan you write. |
 
-The first four columns are needed. Header names are read in any letter case, and other columns are kept and ignored. A plan saved by version 0.1.0 has no `approved_at` column. It still reads, checks and previews. `apply` takes it only after it is approved again, or when the rules turn the age limit off. This version has no row deletes and no new records: a plan can only change cells of records that exist.
+The first four columns are needed. Header names are read in any letter case, and other columns are kept and ignored. A plan saved by version 0.1.0 has no `approved_at` and no `approved_data_sha256` column. It still reads, checks and previews. `apply` takes it only after it is approved again, or when the rules turn the age limit off. This version has no row deletes and no new records: a plan can only change cells of records that exist.
 
 ### The rules
 
@@ -535,7 +539,7 @@ A JSON file written by `apply`. It is the record of the run and what `undo` work
 - **It does not connect to a CRM.** It changes a copy of an export. Loading that copy into your CRM is your step, with your CRM's own import tool, and this tool's undo does not reach into a CRM. To reverse an import, run `undo` to get the restored file and load that.
 - **It does not delete records or create new ones.** A plan changes cells of records that exist.
 - **It is not a substitute for backups or permissions in the CRM itself.** Field permissions, validation rules, audit logs and backups in the CRM are the real last line. Keep them. This tool is the step before.
-- **It cannot tell who typed the approval time.** The time and the data hash are cells of the approved file. Someone who can edit that file can write a new time into it. The age limit guards against an honest old approval, not against a forged one. `--plan-sha256` is what catches an edit.
+- **It cannot tell who typed the approval time.** The time and the data hash are cells of the approved file. Someone who can edit that file can write a new time into it, or the word `none` over the data hash. The age limit guards against an honest old approval, not against a forged one. `--plan-sha256` is what catches an edit.
 - **It cannot tell who typed `yes`.** It makes approval a separate, visible step with its own file and fingerprint. Keeping that file out of an agent's reach is up to you. [SECURITY.md](SECURITY.md) says exactly what the fingerprints prove and what they do not.
 - **It does not judge whether a change is right.** It checks that a change is the one that was planned, inside the limits, and approved.
 

@@ -65,17 +65,18 @@ test("extra columns are kept and ignored, and a second column of the same name d
 test("withApproval writes yes for the chosen rows and no for every other row", () => {
   const parsed = read("record_id,field,old_value,new_value,reason,approved\nA-1,Owner,a,b,why,yes\nA-2,Owner,a,b,why,\n");
   const rows = plan.withApproval(parsed, (change) => change.recordId === "A-2", { at: "2026-01-02T03:04:05.000Z", dataSha: "" });
-  assert.deepEqual(rows[0], ["record_id", "field", "old_value", "new_value", "reason", "approved", "approved_at"]);
-  assert.equal(rows[1][5], "no");
-  assert.equal(rows[2][5], "yes");
+  assert.deepEqual(rows[0], ["record_id", "field", "old_value", "new_value", "reason", "approved", "approved_at", "approved_data_sha256"]);
+  assert.deepEqual(rows[1].slice(5), ["no", "", ""]);
+  assert.deepEqual(rows[2].slice(5), ["yes", "2026-01-02T03:04:05.000Z", "none"]);
+  assert.equal(plan.NOT_BOUND, "none");
   assert.equal(parsed.rows[0][5], "yes", "the plan that was read is not changed");
 });
 
 test("withApproval adds the approved column when the plan has none", () => {
   const parsed = read("record_id,field,old_value,new_value\nA-1,Owner,a,b\n");
   assert.deepEqual(plan.withApproval(parsed, () => true, { at: "2026-01-02T03:04:05.000Z", dataSha: "" }), [
-    ["record_id", "field", "old_value", "new_value", "approved", "approved_at"],
-    ["A-1", "Owner", "a", "b", "yes", "2026-01-02T03:04:05.000Z"],
+    ["record_id", "field", "old_value", "new_value", "approved", "approved_at", "approved_data_sha256"],
+    ["A-1", "Owner", "a", "b", "yes", "2026-01-02T03:04:05.000Z", "none"],
   ]);
 });
 
