@@ -165,7 +165,7 @@ The restored file has the same SHA-256 as `sample/accounts.csv`. It is the same 
 An approval is a statement about the data as it was when a person read the plan. A day later the export may hold something else. So the approved file is good for a limited time. Run the same `apply` 25 hours after the approval above and it writes nothing:
 
 ```
-Refused: The plan was approved 25 hours ago, at 2026-12-29T00:33:57.863Z. The rules allow 24 hours. Check the plan against the data and run "guardrail approve" again. Nothing was written.
+Refused: The plan was approved 25 hours ago, at 2026-12-29T00:33:57.863Z. The rules allow 24 hours, so the approval ran out at 2026-12-30T00:33:57.863Z. Check the plan against the data and run "guardrail approve" again. Nothing was written.
 ```
 
 The exit code is 1. This is the real output of the command with the clock set 25 hours after the approval, and a test pins it. The limit is `max_plan_age_hours` in the rules file: 24 when the rules do not set it. Approving again is one command, and it makes a person look at the plan against today's data.
@@ -331,7 +331,7 @@ guardrail apply <plan.csv> --rules <rules.json> --data <export.csv> --out <new.c
 Runs the full check on the approved rows, and refuses to write anything if one of them fails. Then it writes two files: a copy of the export with the approved changes in it, and the receipt.
 
 - Only rows with `approved` set to `yes` are applied. The rest are skipped and listed in the receipt.
-- An approval older than `max_plan_age_hours` in the rules is refused: 24 hours when the rules do not set it. The age is counted from the oldest approved row. Equal to the limit is still in time.
+- An approval older than `max_plan_age_hours` in the rules is refused: 24 hours when the rules do not set it. The age is counted from the oldest approved row. Equal to the limit is still in time. The refusal gives the time the approval ran out. Just past the limit it says "just over 24 hours ago", because an age is rounded down when it is put in words. With `--json` the time is `expires_at` under `approval`.
 - An approved row with no approval time is refused while there is an age limit, because its age is not known. That covers a plan approved with version 0.1.0 and a `yes` typed in by hand. Run `approve` again, or set `max_plan_age_hours` to `false` in the rules to use such plans as before.
 - An approval time that is not as `approve` writes it is refused. So is one more than five minutes ahead of this machine's clock.
 - When the approval recorded the SHA-256 of a data file, `--data` must be that file, byte for byte. This holds with the age limit turned off too.

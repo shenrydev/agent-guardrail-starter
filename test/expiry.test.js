@@ -286,10 +286,11 @@ test("apply takes an approval up to the limit and refuses it one millisecond lat
   const expired = applyAt(T0 + 24 * HOUR + 1, at);
   assert.equal(expired.code, 1);
   assert.equal(expired.err, "");
-  assert.match(expired.out, /^Refused: The plan was approved 24 hours ago, at 2026-03-10T09:00:00\.000Z\. The rules allow 24 hours\. Check the plan against the data and run "guardrail approve" again\. Nothing was written\.$/);
+  assert.match(expired.out, /^Refused: The plan was approved just over 24 hours ago, at 2026-03-10T09:00:00\.000Z\. The rules allow 24 hours, so the approval ran out at 2026-03-11T09:00:00\.000Z\. Check the plan against the data and run "guardrail approve" again\. Nothing was written\.$/);
   wroteNothing(at);
   const days = applyAt(T0 + 49 * HOUR + 10 * MINUTE, at);
-  assert.match(days.out, /approved 2 days 1 hour ago/);
+  assert.match(days.out, /approved 2 days 1 hour ago, at 2026-03-10T09:00:00\.000Z\. The rules allow 24 hours, so the approval ran out at 2026-03-11T09:00:00\.000Z\./);
+  assert.doesNotMatch(days.out, /just over/);
   wroteNothing(at);
 
   const onTime = applyAt(T0 + 24 * HOUR, at);
@@ -297,17 +298,52 @@ test("apply takes an approval up to the limit and refuses it one millisecond lat
   assert.match(onTime.out, /^Approval: 2026-03-10T09:00:00\.000Z, 24 hours old\. Limit: 24 hours\. Not bound to a data file: the approval names none, so any data file that passes the check is accepted\.\nApplied: 3 changes to 3 records$/m);
 });
 
+test("just past the limit the refusal says just over, never an age that reads the same as the limit, and it gives the time the approval ran out", (t) => {
+  const at = files(t);
+  approveAt(T0, at);
+  // One millisecond, one second and 59 seconds over: the age in words is still "24 hours".
+  [1, 1000, 59 * 1000].forEach((over) => {
+    const result = applyAt(T0 + 24 * HOUR + over, at);
+    assert.equal(result.code, 1);
+    assert.match(result.out, /approved just over 24 hours ago, at 2026-03-10T09:00:00\.000Z\. The rules allow 24 hours, so the approval ran out at 2026-03-11T09:00:00\.000Z\./);
+    assert.doesNotMatch(result.out, /approved 24 hours ago/);
+    wroteNothing(at);
+  });
+  // A minute over, the words differ by themselves.
+  const minute = applyAt(T0 + 24 * HOUR + MINUTE, at);
+  assert.match(minute.out, /approved 24 hours 1 minute ago,/);
+  assert.doesNotMatch(minute.out, /just over/);
+  const json = JSON.parse(applyAt(T0 + 24 * HOUR + 1, at, "--json").out);
+  assert.deepEqual([json.refused, json.expires_at], ["plan_expired", "2026-03-11T09:00:00.000Z"]);
+  assert.match(json.message, /just over 24 hours ago/);
+  assert.match(guardrailAt(T0 + 24 * HOUR + 1, "check", at("approved.csv"), ...withRules(at)).out, /Approval: expired\. The plan was approved just over 24 hours ago/);
+
+  // Other limits: part of an hour, and days, where an age is said in whole hours.
+  fs.writeFileSync(at("rules.json"), rulesWith(0.5));
+  assert.match(applyAt(T0 + 30 * MINUTE + 1, at).out, /approved just over 30 minutes ago, .*The rules allow 0\.5 hours, so the approval ran out at 2026-03-10T09:30:00\.000Z\./);
+  fs.writeFileSync(at("rules.json"), rulesWith(72));
+  assert.match(applyAt(T0 + 72 * HOUR + 20 * MINUTE, at).out, /approved just over 3 days ago, .*The rules allow 72 hours, so the approval ran out at 2026-03-13T09:00:00\.000Z\./);
+  assert.match(applyAt(T0 + 73 * HOUR, at).out, /approved 3 days 1 hour ago,/);
+  wroteNothing(at);
+
+  // A fresh approval carries the same time in --json, and none when the rules turn the limit off.
+  fs.writeFileSync(at("rules.json"), TIMED_RULES);
+  assert.equal(JSON.parse(applyAt(T0 + HOUR, at, "--json").out).approval.expires_at, "2026-03-11T09:00:00.000Z");
+  fs.writeFileSync(at("rules.json"), rulesWith(false));
+  assert.equal(JSON.parse(applyAt(T0 + HOUR, at, "--json", "--force").out).approval.expires_at, null);
+});
+
 test("the limit comes from the rules file, in whole hours or part of one", (t) => {
   const at = files(t, { "rules.json": rulesWith(2) });
   approveAt(T0, at);
-  assert.match(applyAt(T0 + 2 * HOUR + MINUTE, at).out, /approved 2 hours 1 minute ago.*The rules allow 2 hours\./);
+  assert.match(applyAt(T0 + 2 * HOUR + MINUTE, at).out, /approved 2 hours 1 minute ago.*The rules allow 2 hours, so the approval ran out at 2026-03-10T11:00:00\.000Z\./);
   wroteNothing(at);
   fs.writeFileSync(at("rules.json"), rulesWith(0.5));
-  assert.match(applyAt(T0 + 31 * MINUTE, at).out, /approved 31 minutes ago.*The rules allow 0\.5 hours\./);
+  assert.match(applyAt(T0 + 31 * MINUTE, at).out, /approved 31 minutes ago.*The rules allow 0\.5 hours, so the approval ran out at 2026-03-10T09:30:00\.000Z\./);
   wroteNothing(at);
   assert.equal(applyAt(T0 + 30 * MINUTE, at).code, 0);
   fs.writeFileSync(at("rules.json"), rulesWith(1));
-  assert.match(applyAt(T0 + 3 * HOUR, at, "--force").out, /The rules allow 1 hour\./);
+  assert.match(applyAt(T0 + 3 * HOUR, at, "--force").out, /The rules allow 1 hour, so the approval ran out at 2026-03-10T10:00:00\.000Z\./);
 });
 
 test("with the limit turned off in the rules, an old approval is applied, and the run says there is no limit", (t) => {
@@ -510,7 +546,7 @@ test("check reports the age of the approval, and fails on an expired one only wh
   const late = T0 + 25 * HOUR;
   const told = check(late);
   assert.equal(told.code, 0);
-  assert.match(told.out, /\nApproval: expired\. The plan was approved 25 hours ago, at 2026-03-10T09:00:00\.000Z\. The rules allow 24 hours\./);
+  assert.match(told.out, /\nApproval: expired\. The plan was approved 25 hours ago, at 2026-03-10T09:00:00\.000Z\. The rules allow 24 hours, so the approval ran out at 2026-03-11T09:00:00\.000Z\./);
   const gated = check(late, "--approved-only");
   assert.equal(gated.code, 1);
   assert.match(gated.out, /Approval: expired\./);
@@ -523,10 +559,11 @@ test("check reports the age of the approval, and fails on an expired one only wh
     ok: false,
     approved_at: T0_TEXT,
     age_hours: 25,
+    expires_at: "2026-03-11T09:00:00.000Z",
     max_age_hours: 24,
     data_sha256: null,
     data_bound: false,
-    message: 'The plan was approved 25 hours ago, at 2026-03-10T09:00:00.000Z. The rules allow 24 hours. Check the plan against the data and run "guardrail approve" again.',
+    message: 'The plan was approved 25 hours ago, at 2026-03-10T09:00:00.000Z. The rules allow 24 hours, so the approval ran out at 2026-03-11T09:00:00.000Z. Check the plan against the data and run "guardrail approve" again.',
   });
   const gatedJson = check(late, "--json", "--approved-only");
   assert.equal(gatedJson.code, 1);
@@ -538,7 +575,7 @@ test("check on a plan with no approved row says nothing about an approval, as be
   const result = guardrailAt(T0, "check", at("plan.csv"), ...withRules(at));
   assert.equal(result.code, 0);
   assert.doesNotMatch(result.out, /Approval/);
-  assert.deepEqual(JSON.parse(guardrailAt(T0, "check", at("plan.csv"), ...withRules(at), "--json").out).approval, { state: "none", ok: true, approved_at: null, age_hours: null, max_age_hours: 24, data_sha256: null, data_bound: false, message: "" });
+  assert.deepEqual(JSON.parse(guardrailAt(T0, "check", at("plan.csv"), ...withRules(at), "--json").out).approval, { state: "none", ok: true, approved_at: null, age_hours: null, expires_at: null, max_age_hours: 24, data_sha256: null, data_bound: false, message: "" });
   assert.doesNotMatch(guardrailAt(T0, "preview", at("plan.csv"), ...withRules(at)).out, /Approval/);
 });
 
@@ -552,7 +589,7 @@ test("preview reports the age of the approval in text, Markdown and JSON, and us
   assert.match(text.out, /Approved so far: 3 of 3\nApproval: 2026-03-10T09:00:00\.000Z, 1 hour 30 minutes old\. Limit: 24 hours\.\nRows with a problem: 0/);
   assert.match(preview(T0 + 90 * MINUTE, "--rules", at("rules.json"), "--format", "markdown").out, /\n- Approval: 2026-03-10T09:00:00\.000Z, 1 hour 30 minutes old\. Limit: 24 hours\.\n/);
   const model = JSON.parse(preview(T0 + 90 * MINUTE, "--rules", at("rules.json"), "--json").out);
-  assert.deepEqual(model.approval, { state: "fresh", ok: true, approved_at: T0_TEXT, age_hours: 1.5, max_age_hours: 24, data_sha256: sha, data_bound: true, message: "" });
+  assert.deepEqual(model.approval, { state: "fresh", ok: true, approved_at: T0_TEXT, age_hours: 1.5, expires_at: "2026-03-11T09:00:00.000Z", max_age_hours: 24, data_sha256: sha, data_bound: true, message: "" });
 
   const bare = preview(T0 + 26 * HOUR, "--id", "ID");
   assert.equal(bare.code, 0, "preview is for reading and never gates");
