@@ -408,6 +408,25 @@ test("an approval time that is not as approve writes it is refused, with or with
   });
 });
 
+test("spaces around an approval time or a data hash are ignored, as the security notes say, and nothing else about their form is", (t) => {
+  const sha = hash.sha256(Buffer.from(DATA, "utf8"));
+  const padded = stamped([stampedRow("  " + T0_TEXT + " ", " " + sha + "  "), ["2", "Stage", "Customer", "Churned", "Did not renew", "yes", T0_TEXT + "\t", " " + sha]]);
+  const at = files(t, { "approved.csv": padded });
+  const applied = applyAt(T0 + HOUR, at);
+  assert.equal(applied.code, 0);
+  assert.match(applied.out, /^Approval: 2026-03-10T09:00:00\.000Z, 1 hour old\. Limit: 24 hours\.$/m);
+  // The padding does not move the limit.
+  assert.equal(applyAt(T0 + 24 * HOUR + 1, at, "--force").code, 1);
+  // A space inside the time is not padding.
+  const inside = files(t, { "approved.csv": stamped([stampedRow("2026-03-10 09:00:00.000Z", sha)]) });
+  assert.match(applyAt(T0 + HOUR, inside).out, /has an approval time that is not as approve writes it/);
+  wroteNothing(inside);
+
+  const security = fs.readFileSync(require("node:path").join(__dirname, "..", "SECURITY.md"), "utf8");
+  assert.doesNotMatch(security, /not exactly as `approve` writes it/);
+  assert.match(security, /A stamp is read in one form only, the one `approve` writes, such as `2026-03-10T09:00:00\.000Z`\. Spaces before or after it in the cell are ignored/);
+});
+
 test("an approval time ahead of the clock is refused, with five minutes allowed for two clocks that disagree", (t) => {
   const at = files(t);
   approveAt(T0, at);
