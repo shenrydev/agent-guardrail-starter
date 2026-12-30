@@ -86,18 +86,22 @@ test("only the command line file touches the file system, and it has exactly one
   sources.forEach((file) => {
     const code = read(file);
     const writes = code.match(/fs\.(writeFile|appendFile|rm|unlink|rename|copyFile|cp|mkdir|mkdtemp|chmod|chown|symlink|link|truncate|utimes|open|write|createWriteStream)\w*/g) || [];
-    if (file === "lib/cli.js") assert.deepEqual(writes, ["fs.writeFileSync", "fs.chmodSync"]);
+    // The one writer saves each file under a temporary name, gives it its real
+    // name, and takes its own steps back when a later one fails.
+    if (file === "lib/cli.js") assert.deepEqual(Array.from(new Set(writes)).sort(), ["fs.renameSync", "fs.unlinkSync", "fs.writeFileSync"]);
     else {
       assert.deepEqual(writes, [], `${file} writes to disk`);
       assert.doesNotMatch(code, /\bfs\./, `${file} touches the file system`);
     }
   });
   const code = read("lib/cli.js");
-  const functions = code.split(/\n(?=function |class |const \w+ = )/).filter((block) => /fs\.(writeFileSync|chmodSync)/.test(block));
+  const functions = code.split(/\n(?=function |class |const \w+ = )/).filter((block) => /fs\.(writeFileSync|renameSync|unlinkSync)/.test(block));
   assert.equal(functions.length, 1);
-  assert.match(functions[0], /^function saveFile\(/);
-  // The one writer always checks its target first.
-  assert.match(functions[0], /guardOutput\(target, session\)/);
+  assert.match(functions[0], /^function saveFiles\(/);
+  // The one writer always checks its targets first, and only ever writes to,
+  // renames or removes a name it made itself or the checked place of an output.
+  assert.match(functions[0], /guardOutput\(file\.target, session, /);
+  (functions[0].match(/fs\.\w+\(([^,)]+)/g) || []).forEach((call) => assert.match(call, /\((job\.(temp|old|landing)|file)$/, call));
 });
 
 test("files over 50 MB are refused, whichever file it is", (t) => {
