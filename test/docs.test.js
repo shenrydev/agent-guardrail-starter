@@ -74,8 +74,8 @@ test("the README shows the real output of init and of the checked approval", (t)
   assert.ok(readme.includes(guardrail("init").out));
   const at = workspace(t);
   const times = approvalTimes();
-  assert.equal(times.length, 2);
-  const partial = guardrailAt(Date.parse(times[1]), "approve", sample("plan.csv"), "--all", ...files, "--out", at("approved-partial.csv"));
+  assert.equal(times.length, 3);
+  const partial = guardrailAt(Date.parse(times[2]), "approve", sample("plan.csv"), "--all", ...files, "--out", at("approved-partial.csv"));
   assert.equal(partial.code, 1);
   partial.out.split("\n").filter((line) => !line.startsWith("Saved:")).forEach((line) => assert.ok(readme.includes(line), line));
 });
@@ -91,6 +91,57 @@ test("the README names the default age limit the code uses, and the sample rules
     assert.ok(readme.includes("`" + code + "`"), code);
     assert.ok(read("lib/cli.js").includes('"' + code + '"'), code);
   });
+});
+
+test("the README shows the real output of the two approver run on the sample", (t) => {
+  const at = workspace(t);
+  const readme = read("README.md");
+  const two = ["--rules", sample("rules-two-approvers.json"), "--data", sample("accounts.csv")];
+  const firstAt = Date.parse(approvalTimes()[1]);
+  const secondText = readme.match(/(?<=^Second approval: Marcus Oyelaran at )\S+$/m)[0];
+  const secondAt = Date.parse(secondText);
+  assert.ok(Number.isFinite(firstAt) && Number.isFinite(secondAt) && secondAt > firstAt);
+  // The sample rules for this run are the sample rules with one more line.
+  const rules = JSON.parse(fs.readFileSync(sample("rules-two-approvers.json"), "utf8"));
+  assert.deepEqual(rules, Object.assign(JSON.parse(fs.readFileSync(sample("rules.json"), "utf8")), { second_approver_over_records: 5 }));
+
+  const shown = (result) => result.out.split("\n").filter((line) => !/^(Saved|Receipt|The original file was not changed)/.test(line) && !line.startsWith("Two approvers needed"));
+  const inReadme = (result) => shown(result).forEach((line) => assert.ok(readme.includes(line), line));
+  const approved = guardrailAt(firstAt, "approve", sample("plan-clean.csv"), "--all", ...two, "--approver", "Dana Whitfield", "--out", at("approved.csv"));
+  assert.equal(approved.code, 0);
+  inReadme(approved);
+  assert.ok(readme.includes("Two approvers needed: the approved rows touch 7 records, and the rules ask for a second approver above 5. apply refuses this file until a second person runs: guardrail approve approved.csv --second-approver <their name> --out <file>"));
+  const refused = guardrailAt(firstAt, "apply", at("approved.csv"), ...two, "--out", at("accounts-new.csv"), "--receipt", at("receipt.json"));
+  assert.equal(refused.code, 1);
+  assert.ok(readme.includes("```\n" + refused.out + "\n```"));
+  const same = guardrailAt(firstAt, "approve", at("approved.csv"), "--second-approver", "dana whitfield", "--out", at("approved-twice.csv"));
+  assert.equal(same.code, 1);
+  assert.ok(readme.includes("```\n" + same.out + "\n```"));
+  const signed = guardrailAt(secondAt, "approve", at("approved.csv"), "--second-approver", "Marcus Oyelaran", ...two, "--out", at("approved-twice.csv"));
+  assert.equal(signed.code, 0);
+  inReadme(signed);
+  const applied = guardrailAt(secondAt, "apply", at("approved-twice.csv"), ...two, "--out", at("accounts-new.csv"), "--receipt", at("receipt.json"));
+  assert.equal(applied.code, 0);
+  inReadme(applied);
+  assert.equal(shown(approved).length + shown(signed).length + shown(applied).length, 8 + 7 + 5);
+  const receipt = JSON.parse(fs.readFileSync(at("receipt.json"), "utf8"));
+  assert.ok(readme.includes(`  "approved_at": "${receipt.approved_at}",\n  "approved_by": "Dana Whitfield",\n  "second_approved_by": "Marcus Oyelaran",\n  "second_approved_at": "${secondText}",\n`));
+  // The plain walkthrough, on the sample rules, needs no name.
+  assert.equal(JSON.parse(fs.readFileSync(sample("rules.json"), "utf8")).second_approver_over_records, undefined);
+});
+
+test("the README names every reason apply gives for a plan that lacks its approvers, and --help names the two options", () => {
+  const readme = read("README.md");
+  ["approver_missing", "second_approver_missing", "second_approver_same", "approvers_malformed"].forEach((code) => {
+    assert.ok(readme.includes("`" + code + "`"), code);
+    assert.ok(read("lib/cli.js").includes('"' + code + '"'), code);
+  });
+  const help = guardrail("--help").out;
+  assert.match(help, /^  --approver <name> /m);
+  assert.match(help, /^  --second-approver <name>$/m);
+  assert.ok(readme.includes("--second-approver <name>"));
+  // SECURITY.md says plainly that a name in a file is not proof of who typed it.
+  assert.match(read("SECURITY.md"), /not proof of identity/);
 });
 
 test("the README lists every violation code the check can give, and every rule", () => {
@@ -132,6 +183,10 @@ test("the README lists every other tool of the series, gives no count of them, a
     ["ICP Account Scorer", "icp-account-scorer", "ICP-account-scorer"],
     ["Reverse Funnel Calculator", "reverse-funnel-calculator", "reverse-funnel-calculator"],
     ["Pipeline Coverage Calculator", "pipeline-coverage-calculator", "pipeline-coverage-calculator"],
+    ["Account Research Brief", "account-research-brief", "account-research-brief"],
+    ["Call Transcript to CRM Notes", "call-transcript-to-crm-notes", "call-transcript-to-crm-notes"],
+    ["Sales Capacity Planner", "sales-capacity-planner", "sales-capacity-planner"],
+    ["CAC Payback and LTV Calculator", "cac-payback-ltv-calculator", "cac-payback-ltv-calculator"],
   ];
   assert.equal(rows.length, tools.length);
   tools.forEach(([name, page, repo], index) => {

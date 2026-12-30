@@ -2,6 +2,39 @@
 
 What changed in each version of Agent Guardrail Starter, newest first. Written from the commit history.
 
+## 0.3.0 (2026-12-30)
+
+A large plan can now need two approvers, and a run that cannot finish no longer leaves a changed file without its receipt.
+
+Added
+
+- A new rule, `second_approver_over_records`: a whole number, 0 or more. When the approved rows of a plan touch more records than this, `apply` refuses the plan unless every approved row names two different approvers, each with an approval time. The refusal gives the count and the limit. There is no default: a rules file without the rule never asks for a second approver, so rules files from 0.2.0 work as they did.
+- `approve --approver <name>` records who approves in a new plan column, `approved_by`. Without the option the column is not added and the saved file has the columns it had in 0.2.0.
+- `approve <approved.csv> --second-approver <name> --out <file>` adds a second approval to a file that is already approved: two new columns, `second_approved_by` and `second_approved_at`, on the approved rows. It picks no rows of its own. It refuses a blank name, the first approver's name in any letter case, spacing or punctuation, a file with no approved row, and a first approval that names no one. With `--rules` and `--data` it also refuses when the first approval has run out, the data file has changed or an approved row fails the check.
+- `apply` refuses a plan over the limit with `refused` set to `approver_missing`, `second_approver_missing`, `second_approver_same` or `approvers_malformed` in `--json`. Both approval times are read in the one form `approve` writes and held to the clock and the age limit. The age is counted from the older one.
+- `check`, `preview` and `apply` show the names on the `Approval:` line when the plan holds them, and `--json` carries them under a new key, `approvers`, next to `approval`. `check --approved-only` exits 1 when `apply` would refuse the plan for its approvers.
+- The receipt records `approved_by`, `second_approved_by` and `second_approved_at` when the plan has them.
+- `sample/rules-two-approvers.json`: the sample rules with `second_approver_over_records` set to 5, for the two approver run in the README.
+
+Fixed
+
+- `apply` wrote the changed data file before the receipt, and checked beforehand only whether each output existed. A receipt that could not be written, such as one in a folder that does not exist, left the changed file on disk with no receipt. Every output's folder is now checked before the first write, each file is written whole under a temporary name and then given its real name, and if a later step fails the earlier ones are taken back, a file that `--force` replaced included. `init` with two outputs saves both or neither in the same way.
+- With `--force`, a receipt that was a symbolic link to the `--out` path, with that file not there yet, passed the check and failed after the changed file was written. Links are now followed before anything is written, so the two are seen as one name. Without `--force`, a link that points nowhere counts as a file that exists.
+- An output name that is a folder is refused before anything is written.
+- On Windows and macOS, two outputs whose names differ only in letter case, such as `Result.csv` and `result.csv`, are refused as one name before anything is written.
+- Two columns both named `constructor`, `__proto__` or another name every object has were not told apart when a file was read. The second now gets ` (2)` like any other repeated name.
+
+Changed
+
+- A new first approval clears a second approval and an approver name that were in the file. A name typed into a plan does not survive `approve`.
+- A file that `--force` replaces is replaced by a new file, not written into. A hard link to the old file keeps the old content.
+- The tools table in the README lists the whole series.
+
+Unchanged
+
+- Plans, approved files and receipts from 0.1.0 and 0.2.0 read as before. An approved file from 0.2.0 applies as before, unless the rules ask for two approvers and it is over that limit.
+- `max_records`, the limit on how many records one plan may touch, is as it was: checked by `check`, by `approve` with `--rules` and `--data`, and again by `apply`. Tests now pin all three.
+
 ## 0.2.0 (2026-12-29)
 
 An approval now runs out, so an approved plan cannot be applied long after a person read it, against data that has moved on.

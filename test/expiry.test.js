@@ -650,7 +650,7 @@ test("a receipt from version 0.1.0, with no approval time, still reads and still
     assert.equal(parsed.ok, false, JSON.stringify(value));
     assert.match(parsed.message, /approval time that is not text/);
   });
-  assert.equal(receiptFile.parse(JSON.stringify(Object.assign({}, receipt, { approved_by: "someone" }))).ok, false);
+  assert.equal(receiptFile.parse(JSON.stringify(Object.assign({}, receipt, { approved_by_hand: "someone" }))).ok, false);
 });
 
 test("the approval columns are read under any letter case and spacing, like the others", (t) => {

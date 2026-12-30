@@ -1,6 +1,6 @@
 {
   "name": "agent-guardrail-starter",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "A plan, limits, approval, a receipt and an undo between an automated agent and changes to CRM records. Works on CSV exports. No dependencies, no network.",
   "license": "MIT",
   "author": "Sean Henry",

@@ -8,11 +8,11 @@ An agent that can read your CRM is useful. An agent that can write to it can rea
 
 1. **A plan.** The agent writes down every change it wants to make, one cell per row, with the value it expects to replace and a reason.
 2. **Limits.** Rules you wrote say which fields may change, which never may, what values are allowed, and how much one plan may touch.
-3. **Approval.** A person reads the plan and says yes, in a separate step that leaves its own file. The approval carries its time and runs out: 24 hours unless your rules say otherwise.
+3. **Approval.** A person reads the plan and says yes, in a separate step that leaves its own file. The approval carries its time and runs out: 24 hours unless your rules say otherwise. A plan that touches more records than your rules allow one person to approve needs a second approver with a different name.
 4. **A receipt.** Every applied change is recorded with its old and new value, and with fingerprints of the data, the plan and the rules.
 5. **An undo.** The receipt can reverse the run.
 
-This tool is a small, working version of those five things. Version 0.2.0 works on CSV files on your machine: an export from your CRM, a plan, and a rules file. It never connects to a CRM and has no network code at all. Use it as it is for bulk changes that go through an export and an import, or read it as a pattern for the write path of your own agent.
+This tool is a small, working version of those five things. Version 0.3.0 works on CSV files on your machine: an export from your CRM, a plan, and a rules file. It never connects to a CRM and has no network code at all. Use it as it is for bulk changes that go through an export and an import, or read it as a pattern for the write path of your own agent.
 
 It has no dependencies. It is eleven small files you can read in one sitting.
 
@@ -190,6 +190,75 @@ Rows with a problem: 0
 ...
 ```
 
+### A large plan needs two approvers
+
+One person reading a plan of eight changes is a fair check. One person reading a plan of eight hundred is not. The rule `second_approver_over_records` sets how many records one approver may approve alone. Above it, `apply` wants two different names in the approved file, each with its own approval time.
+
+`sample/rules-two-approvers.json` is the sample rules with one more line, `"second_approver_over_records": 5`. The clean sample plan touches 7 records, so it is over. The first person approves and gives their name:
+
+```bash
+node bin/guardrail.js approve sample/plan-clean.csv --all --rules sample/rules-two-approvers.json --data sample/accounts.csv --approver "Dana Whitfield" --out approved.csv
+```
+
+```
+Approved: 8 of 8 rows
+Saved: approved.csv
+SHA-256: d7013ca50d53d47dac3d1143efac1ba57e89e88c33be6f6a8013214422a784f7
+Approved at: 2026-12-30T07:09:27.784Z
+Approved by: Dana Whitfield
+Approved against data SHA-256: 9f8b750b1ab5c46dc71560502355e1431d21bb4a97113bad8ee59261c4d2e826
+apply refuses this file after 2026-12-31T07:09:27.784Z, 24 hours from the approval.
+apply also refuses it if the data file is no longer the one it was approved against.
+Two approvers needed: the approved rows touch 7 records, and the rules ask for a second approver above 5. apply refuses this file until a second person runs: guardrail approve approved.csv --second-approver <their name> --out <file>
+The plan file itself was not changed. The second approval saves a new file with a new hash, and that is the hash to pass to apply with --plan-sha256.
+```
+
+Applying that file now is refused, with the count and the limit:
+
+```
+Refused: The approved rows touch 7 records. The rules ask for two approvers above 5 ("second_approver_over_records"). Plan row 2 names no second approver. A second person runs "guardrail approve" on the approved file with --second-approver and their own name. Nothing was written.
+```
+
+The same name a second time is refused too, however it is typed. This is `--second-approver "dana whitfield"`:
+
+```
+Refused: The first approval already names "Dana Whitfield". A second approver is a different person. One name twice is one approver. Nothing was written.
+```
+
+A second person adds their approval to the approved file. It picks no rows: it signs the rows the first person picked, and saves a new file.
+
+```bash
+node bin/guardrail.js approve approved.csv --second-approver "Marcus Oyelaran" --rules sample/rules-two-approvers.json --data sample/accounts.csv --out approved-twice.csv
+```
+
+```
+Second approval: 8 of 8 rows, the rows Dana Whitfield approved
+Saved: approved-twice.csv
+SHA-256: a737dcdf86168d8195cb41af89a643b50207453149192f3e994eaecc785bc24d
+First approval: Dana Whitfield at 2026-12-30T07:09:27.784Z
+Second approval: Marcus Oyelaran at 2026-12-30T07:10:28.924Z
+apply refuses this file after 2026-12-31T07:09:27.784Z, 24 hours from the first approval.
+The names are text in the file. This tool cannot tell who typed them.
+The file that was read was not changed. To apply exactly this file, pass that hash to apply with --plan-sha256.
+```
+
+Now `apply` goes through, and the receipt names both people:
+
+```
+Approval: 2026-12-30T07:09:27.784Z, 1 minute old. Limit: 24 hours. By: Dana Whitfield and Marcus Oyelaran, the two approvers the rules ask for.
+Applied: 8 changes to 7 records
+Skipped: 0 rows not approved
+Saved: accounts-new.csv
+Receipt: receipt.json
+Original data SHA-256: 9f8b750b1ab5c46dc71560502355e1431d21bb4a97113bad8ee59261c4d2e826
+Changed data SHA-256:  c4270aa2e66fb34b159120e254d8a27bd4f3c43a482dcb0c2686e480fe73816c
+The original file was not changed. To reverse this run: guardrail undo receipt.json --data accounts-new.csv --out <restored.csv>
+```
+
+These are real runs, a minute apart, and a test repeats them with the clock set to the same times. A plan at or under the limit, and any plan when the rules do not set the limit, needs no name at all and works as it did before.
+
+The names are text in a file. This tool does not log anyone in and cannot prove who typed a name. What the rule gives you is a second step that has to happen, a file that records two names and two times, and a receipt that keeps them. [SECURITY.md](SECURITY.md) says what that is worth and what it is not.
+
 ## Commands
 
 ### check
@@ -279,7 +348,8 @@ Give it the rules file to see rule violations next to each row. Without one, nam
 ### approve
 
 ```bash
-guardrail approve <plan.csv> --out <approved.csv> (--all | --fields a,b | --records id1,id2)
+guardrail approve <plan.csv> --out <approved.csv> (--all | --fields a,b | --records id1,id2) [--approver <name>]
+guardrail approve <approved.csv> --out <approved-twice.csv> --second-approver <name>
 ```
 
 Saves a copy of the plan with the `approved` column set. It never edits the plan in place. Approval is its own step and its own file, so there is always a record of what was approved.
@@ -294,6 +364,12 @@ Each approved row also gets a cell in a column named `approved_data_sha256`. Wit
 - `--fields` and `--records` together approve the rows that match both.
 
 Rows that were not picked are written as `no`, even if the plan said `yes`. A field or record that no row of the plan names is refused as a typing mistake.
+
+`--approver "Dana Whitfield"` records who approves, in a column named `approved_by` on the approved rows. Without it the column is not added, and the saved file is the same as before names existed. A name is up to 100 characters of plain text that starts with a letter or a digit. A name that was already in the plan does not survive, and neither does a second approval: a new approval starts again.
+
+`--second-approver "Marcus Oyelaran"` is the second form of the command. It reads a file that is already approved with `--approver` and saves a copy with two more columns, `second_approved_by` and `second_approved_at`, filled on the approved rows. It takes no `--all`, `--fields` or `--records`, because it signs the rows the first approver picked. It is refused when no row is approved, when the first approval names no one, when the name is blank, and when the name is the first approver's name. Names are compared by their letters and digits only, in any letter case, so `Dana Whitfield`, `dana  whitfield` and `Dana Whitfield.` are one name. With `--rules` and `--data` it also refuses when the first approval has run out, when the data file is not the one the first approval recorded, and when an approved row no longer passes the check. The file's SHA-256 changes with the second approval, so the hash to pass to `apply --plan-sha256` is the one this run prints.
+
+When the rows were checked and they touch more records than `second_approver_over_records` in the rules, the first `approve` says that two approvers are needed and prints the command for the second.
 
 Add `--rules` and `--data` and the rows are checked first. Rows that fail are left unapproved and listed, and a plan that is over a limit is not approved at all. The approved rows then get the SHA-256 of the data file in `approved_data_sha256` in place of the word `none`, and `apply` refuses any other data file. On the sample plan with its five bad rows:
 
@@ -337,13 +413,15 @@ Runs the full check on the approved rows, and refuses to write anything if one o
 - When the approval recorded the SHA-256 of a data file, `--data` must be that file, byte for byte. This holds with the age limit turned off too.
 - When the approval recorded the word `none`, it is not bound to a data file. `apply` goes on, and the line that starts with `Approval:` says "Not bound to a data file". With `--json` that is `"data_bound": false` under `approval`.
 - A blank `approved_data_sha256` cell on an approved row is refused when the plan has the column, and so is a plan whose approved rows have an approval time and no such column. `approve` always writes both, so blanking the hash or removing the column does not unbind an approval. With `--json` the reason is `approval_data_missing`. A plan with neither column goes by the rule on a missing approval time above, and when it is used it is not bound.
+- When the approved rows touch more records than `second_approver_over_records` in the rules, every approved row needs a first approver with a time and a second approver with a time, the same two names on every row, and two names that differ. One name twice is refused, and so is a blank second approver. The refusal gives the count and the limit. Both times are held to the clock and to the age limit, and the age is counted from the older one. At or under the limit, and when the rules do not set it, no name is needed.
 - These checks come before the row checks, and in a dry run too. The exit code is 1 and nothing is written.
 - The limits in the rules count approved rows only.
 - The export is never changed. `--out` and `--receipt` can never be a file that was read, and never replace an existing file unless you pass `--force`.
+- The changed file and the receipt are saved together or not at all. Both names and their folders are checked before anything is written, each file is written whole under a temporary name first, and if one cannot be saved the other is taken back. A run that cannot finish leaves no changed file without its receipt.
 - Only the changed cells differ in the new file. Quotes, spacing, line endings and every other cell are copied byte for byte.
 - `--dry-run` prints what would change and writes nothing. It does not need `--out` or `--receipt`.
 - `--plan-sha256 <hash>` refuses to run unless the plan file has that SHA-256.
-- `--json` prints the counts and hashes as JSON, with the approval under `approval`. A refused approval gives `refused` as `plan_expired`, `data_changed_since_approval`, `approval_time_missing`, `approval_malformed` or `approval_in_future`.
+- `--json` prints the counts and hashes as JSON, with the approval under `approval`. A refused approval gives `refused` as `plan_expired`, `data_changed_since_approval`, `approval_time_missing`, `approval_malformed` or `approval_in_future`. A plan that lacks the approvers the rules ask for gives `approver_missing`, `second_approver_missing`, `second_approver_same` or `approvers_malformed`. The names, the count of records and the limit are under `approvers`, next to `approval`, in the output of `check`, `preview` and `apply`.
 
 ```bash
 guardrail apply approved.csv --rules sample/rules.json --data sample/accounts.csv --dry-run
@@ -421,8 +499,11 @@ A CSV file. One row is one cell change.
 | `approved` | `yes` or `no`. Blank means no. Only `yes` approves. |
 | `approved_at` | Written by `approve`: the time of the approval, in UTC, as `2026-12-29T00:33:57.863Z`. Leave it out of a plan you write. |
 | `approved_data_sha256` | Written by `approve`: the SHA-256 of the data file it was given with `--data`, or the word `none` when it was given none. Leave it out of a plan you write. |
+| `approved_by` | Written by `approve --approver`: the name of the person who approved. Not there when no name was given. Leave it out of a plan you write. |
+| `second_approved_by` | Written by `approve --second-approver`: the name of the second person. Leave it out of a plan you write. |
+| `second_approved_at` | Written by `approve --second-approver`: the time of the second approval, in the same form as `approved_at`. Leave it out of a plan you write. |
 
-The first four columns are needed. Header names are read in any letter case, and other columns are kept and ignored. A plan saved by version 0.1.0 has no `approved_at` and no `approved_data_sha256` column. It still reads, checks and previews. `apply` takes it only after it is approved again, or when the rules turn the age limit off. This version has no row deletes and no new records: a plan can only change cells of records that exist.
+The first four columns are needed. Header names are read in any letter case, and other columns are kept and ignored. A plan saved by version 0.1.0 has no `approved_at` and no `approved_data_sha256` column. It still reads, checks and previews. `apply` takes it only after it is approved again, or when the rules turn the age limit off. A plan approved by version 0.2.0 has no approver columns. It applies as before, unless the rules ask for two approvers and it is over that limit. This version has no row deletes and no new records: a plan can only change cells of records that exist.
 
 ### The rules
 
@@ -441,8 +522,11 @@ A JSON file. Only `id_column` is needed. Unknown keys are refused, and so is a v
 | `require_reason` | `true` or `false` | Whether every row needs a reason. Default `true`. |
 | `min_reason_length` | whole number, 0 to 10000 | The least number of characters in a reason. |
 | `max_plan_age_hours` | number above 0, up to 8760, or `false` | How old an approval may be when `apply` runs. Default 24. Part of an hour is fine: `0.5` is 30 minutes. `false` turns the limit off, and only the word `false` does. |
+| `second_approver_over_records` | whole number, 0 or more | When the approved rows touch more records than this, `apply` needs two different approvers in the approved file. `0` asks for two on every plan. No default: a rules file without it never asks for a second approver, which is how rules files from before this rule read. |
 
 Every rule but one can only make a run stricter. `max_plan_age_hours` is the one that can also loosen it: a larger number, or `false`. Each run that uses an approval says which limit applied, and the receipt holds the SHA-256 of the rules file that set it.
+
+`max_records` is the limit on how many records one plan may touch. It is checked when the plan is checked, when it is approved with `--rules` and `--data`, and again when it is applied, and the message gives the count and the limit: `The plan touches 3 records. The rules allow 2.` A rules file without it has no such limit. `second_approver_over_records` is a second, lower line: under `max_records` a plan may run, and over this line it takes two people to say so.
 
 A rule that names a column the data file does not have stops the run. A misspelled protected field would otherwise protect nothing and say nothing.
 
@@ -474,7 +558,7 @@ A JSON file written by `apply`. It is the record of the run and what `undo` work
 ```json
 {
   "tool": "agent-guardrail-starter",
-  "tool_version": "0.2.0",
+  "tool_version": "0.3.0",
   "receipt_version": 1,
   "applied_at": "2026-12-29T00:33:57.970Z",
   "approved_at": "2026-12-29T00:33:57.863Z",
@@ -516,12 +600,23 @@ A JSON file written by `apply`. It is the record of the run and what `undo` work
 
 `sha256` values are the SHA-256 of each file's bytes: the export that was read, the plan, the rules, and the changed file that was written. `old_raw` is the exact text of the cell as it was in the file, quotes included, which is how `undo` gives back the same bytes. `written_value` differs from `new_value` only when the new value looked like a spreadsheet formula and was made safe with a leading `'`. `approved_at` is the approval time from the plan, next to `applied_at`, the time of the run. It is left out when the plan had no approval time, and a receipt from version 0.1.0, which never has it, still works with `undo`. An undo has no age limit.
 
+When the plan names its approvers, the receipt has up to three more keys right after `approved_at`: `approved_by`, `second_approved_by` and `second_approved_at`. From the two approver run above:
+
+```json
+  "approved_at": "2026-12-30T07:09:27.784Z",
+  "approved_by": "Dana Whitfield",
+  "second_approved_by": "Marcus Oyelaran",
+  "second_approved_at": "2026-12-30T07:10:28.924Z",
+```
+
+Each is left out when the plan has no such value, so the receipt of a run with no names has the keys it had in version 0.2.0. Receipts from versions 0.1.0 and 0.2.0 still work with `undo`.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Clean, or the work was done. |
-| 1 | The plan has violations, or a run was refused: nothing approved, an approved row fails, the plan is not the approved file, the approval is expired or not usable, the data file is not the one the plan was approved against, the data file is not the one in the receipt, or an undo left cells alone. |
+| 1 | The plan has violations, or a run was refused: nothing approved, an approved row fails, the plan is not the approved file, the approval is expired or not usable, the plan lacks an approver the rules ask for, the data file is not the one the plan was approved against, the data file is not the one in the receipt, or an undo left cells alone. |
 | 2 | A mistake in the command, or a file that cannot be read or is not what it should be. |
 
 ## Limits
@@ -540,6 +635,7 @@ A JSON file written by `apply`. It is the record of the run and what `undo` work
 - **It does not delete records or create new ones.** A plan changes cells of records that exist.
 - **It is not a substitute for backups or permissions in the CRM itself.** Field permissions, validation rules, audit logs and backups in the CRM are the real last line. Keep them. This tool is the step before.
 - **It cannot tell who typed the approval time.** The time and the data hash are cells of the approved file. Someone who can edit that file can write a new time into it, or the word `none` over the data hash. The age limit guards against an honest old approval, not against a forged one. `--plan-sha256` is what catches an edit.
+- **It cannot tell who typed a name.** An approver's name is a cell of the approved file, like the time. This tool has no accounts and no login, so two names in a file are not proof that two people looked. One person can type a second name. The rule makes a second step necessary and leaves a record of who was named. Proof of identity has to come from where the approved file is kept and who can write to it.
 - **It cannot tell who typed `yes`.** It makes approval a separate, visible step with its own file and fingerprint. Keeping that file out of an agent's reach is up to you. [SECURITY.md](SECURITY.md) says exactly what the fingerprints prove and what they do not.
 - **It does not judge whether a change is right.** It checks that a change is the one that was planned, inside the limits, and approved.
 
@@ -551,7 +647,7 @@ The skill is guidance. The checks in the tool are what hold: an agent that skips
 
 ## Security
 
-Read [SECURITY.md](SECURITY.md). In short: no network code, no dependencies, no install scripts, one function that writes, nothing written over a file that was read, formula-like cells made safe in what it writes, an approval that runs out, and nothing from a file printed raw to your terminal. Tests check each promise on every change.
+Read [SECURITY.md](SECURITY.md). In short: no network code, no dependencies, no install scripts, one function that writes, nothing written over a file that was read, formula-like cells made safe in what it writes, an approval that runs out, outputs that are saved together or not at all, and nothing from a file printed raw to your terminal. Tests check each promise on every change.
 
 ## More free GTM tools
 
@@ -571,6 +667,10 @@ This is one of a series of open source tools. Each one is free, has no signup, a
 | [ICP Account Scorer](https://seankhenry.com/tools/icp-account-scorer) | Scores every account in a CSV from 0 to 100 against your ideal customer profile, with a tier and the reasons. Runs in the browser. | [Source](https://github.com/shenrydev/ICP-account-scorer) |
 | [Reverse Funnel Calculator](https://seankhenry.com/tools/reverse-funnel-calculator) | Works backwards from a revenue target to the deals, meetings and leads it takes, and the date each must exist by. Runs in the browser. | [Source](https://github.com/shenrydev/reverse-funnel-calculator) |
 | [Pipeline Coverage Calculator](https://seankhenry.com/tools/pipeline-coverage-calculator) | Says whether you have enough pipeline to hit the number, and how much more you need by when. Runs in the browser. | [Source](https://github.com/shenrydev/pipeline-coverage-calculator) |
+| [Account Research Brief](https://seankhenry.com/tools/account-research-brief) | Paste what you already have about one account and get a one-page brief with fixed sections, every signal quoted from your own text. Runs in the browser. | [Source](https://github.com/shenrydev/account-research-brief) |
+| [Call Transcript to CRM Notes](https://seankhenry.com/tools/call-transcript-to-crm-notes) | Paste one sales call transcript and get CRM-ready notes with fixed sections, every next step quoted from the transcript. Runs in the browser. | [Source](https://github.com/shenrydev/call-transcript-to-crm-notes) |
+| [Sales Capacity Planner](https://seankhenry.com/tools/sales-capacity-planner) | How many reps you need, hired by when, to hit the number, from your own quota, ramp, attrition and hiring plan. Runs in the browser. | [Source](https://github.com/shenrydev/sales-capacity-planner) |
+| [CAC Payback and LTV Calculator](https://seankhenry.com/tools/cac-payback-ltv-calculator) | What a customer costs to win, how long it takes to earn that back, and what a customer is worth, with the definition used shown. Runs in the browser. | [Source](https://github.com/shenrydev/cac-payback-ltv-calculator) |
 
 ## Contributing
 
