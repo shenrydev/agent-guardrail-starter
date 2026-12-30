@@ -52,3 +52,19 @@ test("safeCell leaves plain signed numbers, phone numbers and ordinary text alon
 test("serialize quotes what needs quoting and makes every cell safe", () => {
   assert.equal(csv.serialize([["a", "b,c", 'd"e'], ["=x", "-5", ""]]), 'a,"b,c","d""e"\r\n\'=x,-5,');
 });
+
+test("repeated column names get a number, also names an object already has", () => {
+  assert.deepEqual(csv.cleanHeaders(["Name", "name", "NAME"]), ["Name", "name (2)", "NAME (3)"]);
+  assert.deepEqual(csv.cleanHeaders(["constructor", "constructor", "__proto__", "__proto__", "toString", "tostring", "hasOwnProperty"]), [
+    "constructor",
+    "constructor (2)",
+    "__proto__",
+    "__proto__ (2)",
+    "toString",
+    "tostring (2)",
+    "hasOwnProperty",
+  ]);
+  const table = csv.parse("constructor,constructor,valueOf,valueOf\n1,2,3,4\n");
+  assert.deepEqual(table.headers, ["constructor", "constructor (2)", "valueOf", "valueOf (2)"]);
+  assert.equal(Object.prototype.polluted, undefined);
+});
