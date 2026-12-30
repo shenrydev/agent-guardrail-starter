@@ -84,7 +84,9 @@ test("a folder that cannot be written to is found before anything is written", {
   const at = workspace(t, files());
   fs.mkdirSync(at("locked"));
   fs.chmodSync(at("locked"), 0o500);
-  t.after(() => fs.chmodSync(at("locked"), 0o700));
+  t.after(() => {
+    if (fs.existsSync(at("locked"))) fs.chmodSync(at("locked"), 0o700);
+  });
   const result = guardrail(...applyAt(at), "--out", at("new.csv"), "--receipt", path.join(at("locked"), "r.json"));
   assert.equal(result.code, 2);
   assert.match(result.err, /cannot be written to/);
