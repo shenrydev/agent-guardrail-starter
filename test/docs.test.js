@@ -280,7 +280,7 @@ test("the README lists every other tool of the series, gives no count of them, a
     ["Account Research Brief", "account-research-brief", "account-research-brief"],
     ["Call Transcript to CRM Notes", "call-transcript-to-crm-notes", "call-transcript-to-crm-notes"],
     ["Sales Capacity Planner", "sales-capacity-planner", "sales-capacity-planner"],
-    ["CAC Payback and LTV Calculator", "cac-payback-ltv-calculator", "cac-payback-ltv-calculator"],
+    ["CAC Payback and LTV Calculator", "cac-payback-ltv-calculator", "cac-payback-ltv-calculator"],    ["Sales Commission Calculator", "sales-commission-calculator", "sales-commission-calculator"],
   ];
   assert.equal(rows.length, tools.length);
   tools.forEach(([name, page, repo], index) => {
