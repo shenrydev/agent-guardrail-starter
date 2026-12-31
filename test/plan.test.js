@@ -8,7 +8,7 @@ const read = (text) => plan.fromTable(csv.parse(text));
 test("a plan row becomes one change, numbered the way a spreadsheet numbers it", () => {
   const parsed = read("record_id,field,old_value,new_value,reason,approved\nA-1,Owner,Dana,Priya,Territory change,yes\nA-2,Stage,Open,Closed,Signed,\n");
   assert.equal(parsed.ok, true);
-  assert.deepEqual(parsed.changes[0], { row: 2, recordId: "A-1", field: "Owner", oldValue: "Dana", newValue: "Priya", reason: "Territory change", approved: true, approvedBad: false, approvedAt: "", approvedDataSha: "", approvedBy: "", secondApprovedBy: "", secondApprovedAt: "" });
+  assert.deepEqual(parsed.changes[0], { row: 2, recordId: "A-1", field: "Owner", oldValue: "Dana", newValue: "Priya", reason: "Territory change", approved: true, approvedBad: false, approvedAt: "", approvedDataSha: "", approvedBy: "", secondApprovedBy: "", secondApprovedAt: "", agent: "" });
   assert.equal(parsed.changes[1].row, 3);
   assert.equal(parsed.changes[1].approved, false);
 });

@@ -55,6 +55,11 @@ function guardrailAt(time, ...argv) {
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
+// The names in a folder, sorted, so a test can show nothing was added.
+function listing(dir) {
+  return fs.readdirSync(dir).sort();
+}
+
 function everyFile(dir, found) {
   found = found || [];
   fs.readdirSync(dir, { withFileTypes: true }).forEach((entry) => {
@@ -66,4 +71,4 @@ function everyFile(dir, found) {
   return found;
 }
 
-module.exports = { root, sample, guardrail, tempDir, workspace, planText, PLAN_HEADER, DATA, RULES, TIMED_RULES, FIXED_TIME, everyFile, guardrailAt };
+module.exports = { root, sample, guardrail, tempDir, workspace, planText, PLAN_HEADER, DATA, RULES, TIMED_RULES, FIXED_TIME, everyFile, guardrailAt, listing };

@@ -33,7 +33,7 @@ test("the published package holds only the program, the samples, the skill and t
   assert.deepEqual(pkg.files, ["bin", "lib", "sample", "skills", "SECURITY.md", "CHANGELOG.md"]);
   assert.deepEqual(pkg.bin, { guardrail: "bin/guardrail.js" });
   assert.equal(pkg.engines.node, ">=20");
-  assert.equal(pkg.version, "0.3.0");
+  assert.equal(pkg.version, "0.4.0");
   assert.match(pkg.repository.url, /^git\+https:\/\/github\.com\/shenrydev\/agent-guardrail-starter\.git$/);
   const security = read("SECURITY.md");
   sources.forEach((file) => assert.ok(security.includes("`" + file + "`"), `SECURITY.md does not list ${file}`));

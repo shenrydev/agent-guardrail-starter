@@ -1,0 +1,5 @@
+record_id,field,old_value,new_value,reason,approved,agent
+A-1011,Phone,,555-0120,Main line taken from the signed contract,,enrichment-bot
+A-1014,Industry,Wholesale,Paper and Packaging,Matches how the account describes itself,,enrichment-bot
+A-1026,Website,bellwetherfreight.example,bellwether-freight.example,Site moved to the new domain,,enrichment-bot
+A-1003,Owner,Priya Raman,Tom Halloran,Logistics accounts moved to Tom in the territory change,,enrichment-bot
