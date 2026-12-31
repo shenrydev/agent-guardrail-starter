@@ -2,6 +2,18 @@
 
 What changed in each version of Agent Guardrail Starter, newest first. Written from the commit history.
 
+## Unreleased
+
+Fixed
+
+- Runs of `apply` started at the same moment against one receipts folder could all count the same receipts and all go through, so `max_records_per_day` could be passed and the chain broken. `apply --receipts-folder` now takes a lock file in the folder, `.guardrail.lock`, before it counts and removes it when the run ends. A run that finds the lock is refused with exit code 1, and with `--json`, `refused` is `receipts_folder_locked`. A run that was killed leaves the file behind: delete it by hand once no `apply` is going. A dry run, `check` and `verify-chain` take no lock.
+- `apply` wrote a receipt into a folder that already held 10,000, after which every command refused the folder. It now stops with exit code 2 before anything is written, and says to start a new folder.
+- `apply --out` could name a file inside the receipts folder, and a changed CSV saved there under a name ending in `.json` broke the folder. Such an output is now refused with exit code 2.
+
+Changed
+
+- `lib/cli.js` has a second function that writes, `lockFolder`. It makes and removes the lock file and touches no other name. Every output still goes through `saveFiles`.
+
 ## 0.4.0 (2026-12-31)
 
 Limits that are counted across runs, receipts that each name the one before them, and rules for one named agent.

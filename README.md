@@ -610,7 +610,9 @@ Runs the full check on the approved rows, and refuses to write anything if one o
 - `--receipts-folder <folder>` saves the receipt in that folder in place of `--receipt`, which it cannot be used with. The folder must be there: this tool does not make folders. The file is named `receipt-<time of the run>-<first 8 characters of the plan's SHA-256>.json`, and a receipt in the folder is never replaced, with `--force` or without. The receipt holds the SHA-256 of the newest receipt already in the folder under `previous_receipt_sha256`, or the word `none` when it is the first. Every file in the folder whose name ends in `.json` is read first. Other files, files whose names start with a dot and folders inside it are left alone.
 - A folder whose receipts do not form a whole chain is refused, also in a dry run: a `.json` file that is not a receipt, a receipt that names one that is not there, two that name the same one. `verify-chain` gives the detail. With `--json`, `refused` is `receipts_chain_broken`.
 - When the rules set `max_records_per_day`, for everyone or in the section of the plan's agent, `--receipts-folder` is needed and `apply` stops with exit code 2 without it. The count is the records changed by the receipts whose run was less than 24 hours before this one, plus the records this plan touches. A record changed in two runs counts twice. A run that was reversed with `undo` still counts. A receipt with a time ahead of the clock counts. Equal to the limit is allowed.
-- A folder holds up to 10,000 receipts. Past that, start a new folder and keep the old one.
+- A folder holds up to 10,000 receipts. `apply` refuses to add one to a folder that already holds 10,000, with exit code 2, before anything is written, also in a dry run. Start a new folder and keep the old one. The full folder still reads: `check` and `verify-chain` work on it.
+- `--out` can never be a place inside the receipts folder, at any depth, by its name or through a symbolic link. `apply` stops with exit code 2 and writes nothing. A file saved there could be read as a broken receipt by every later run.
+- One run at a time writes to a receipts folder. Before it counts the receipts, `apply` makes a lock file in the folder, `.guardrail.lock`, and it removes the file when the run ends, however it ends. A run that finds the file there does not wait: it is refused with exit code 1, and with `--json`, `refused` is `receipts_folder_locked` and `lock_file` is the file's path. Run it again when the other run is done. If a run was stopped before it could remove the file, for example by a kill or a power cut, every later run is refused until you delete `.guardrail.lock` from the folder yourself. Check first that no `apply` is still going. The lock file is never read as a receipt. A dry run, `check` and `verify-chain` write nothing, so they take no lock and are not stopped by one.
 - `--dry-run` prints what would change and writes nothing. It does not need `--out`, `--receipt` or `--receipts-folder`, unless the rules set `max_records_per_day`, which needs the folder to count from.
 - `--plan-sha256 <hash>` refuses to run unless the plan file has that SHA-256.
 - `--json` prints the counts and hashes as JSON, with the approval under `approval`. A refused approval gives `refused` as `plan_expired`, `data_changed_since_approval`, `approval_time_missing`, `approval_malformed` or `approval_in_future`. A plan that lacks the approvers the rules ask for gives `approver_missing`, `second_approver_missing`, `second_approver_same` or `approvers_malformed`. The names, the count of records and the limit are under `approvers`, next to `approval`, in the output of `check`, `preview` and `apply`. A run into a receipts folder adds `receipt`, with the file, its SHA-256 and `previous_receipt_sha256`, and `records_per_day`. A plan that names an agent adds `agent`. None of the three keys is there otherwise.
@@ -743,7 +745,6 @@ A JSON file. Only `id_column` is needed. Unknown keys are refused, and so is a v
 | `min_reason_length` | whole number, 0 to 10000 | The least number of characters in a reason. |
 | `max_plan_age_hours` | number above 0, up to 8760, or `false` | How old an approval may be when `apply` runs. Default 24. Part of an hour is fine: `0.5` is 30 minutes. `false` turns the limit off, and only the word `false` does. |
 | `second_approver_over_records` | whole number, 0 or more | When the approved rows touch more records than this, `apply` needs two different approvers in the approved file. `0` asks for two on every plan. No default: a rules file without it never asks for a second approver, which is how rules files from before this rule read. |
-
 | `max_records_per_day` | whole number, 1 or more | The most records all runs together may change in 24 hours, counted from the receipts in the folder given with `--receipts-folder`. No default: a rules file without it has no such limit. |
 | `agents` | object: agent name to a section of rules | Rules for one agent, added on top of the rules for everyone. See below. Up to 100 agents. |
 | `require_agent` | `true` or `false` | Whether every plan must name an agent. Default `true` when `agents` holds a section, `false` when it does not. |
@@ -853,7 +854,7 @@ Since version 0.4.0 two more keys can follow those: `agent`, the name in the pla
 | Code | Meaning |
 |---|---|
 | 0 | Clean, or the work was done. |
-| 1 | The plan has violations, or a run was refused: nothing approved, an approved row fails, the plan is not the approved file, the approval is expired or not usable, the plan lacks an approver the rules ask for, the data file is not the one the plan was approved against, the data file is not the one in the receipt, an undo left cells alone, a run would go over `max_records_per_day`, the receipts folder holds a broken chain, or `verify-chain` found a break or did not find the hash given with `--head`. |
+| 1 | The plan has violations, or a run was refused: nothing approved, an approved row fails, the plan is not the approved file, the approval is expired or not usable, the plan lacks an approver the rules ask for, the data file is not the one the plan was approved against, the data file is not the one in the receipt, an undo left cells alone, a run would go over `max_records_per_day`, the receipts folder holds a broken chain, the receipts folder is locked by another run, or `verify-chain` found a break or did not find the hash given with `--head`. |
 | 2 | A mistake in the command, or a file that cannot be read or is not what it should be. |
 
 ## Limits
@@ -861,7 +862,7 @@ Since version 0.4.0 two more keys can follow those: `agent`, the name in the pla
 - Files up to 50 MB. Data files and plans up to 500,000 rows. Rules files up to 64 KB. A larger file is refused, not cut short.
 - A receipts folder holds up to 10,000 receipts, each up to 50 MB. All of them are read on every run that names the folder.
 - A day is the 24 hours before the run, on this machine's clock. It is not a calendar day.
-- Two runs into one receipts folder at the same moment can both name the same receipt before them. `verify-chain` reports that as a break. Run them one after the other.
+- Two runs into one receipts folder at the same moment do not both go through. The first takes the folder's lock file, `.guardrail.lock`, and the other is refused with exit code 1 and has to be run again. So the count for `max_records_per_day` and the chain hold when runs are started together. A run that was killed leaves the lock file behind, and it has to be deleted by hand before the next run. The lock is a file in the folder: it holds between runs of this tool on a disk that makes a new file in one step, as local disks do, and it does not stop someone who can delete files in the folder.
 - CSV only, in UTF-8. Comma, semicolon, tab and pipe delimiters are found by themselves. The changed file keeps the delimiter of the export.
 - Records are found by ID. An ID that is on two rows of the data cannot be changed.
 - Values are compared exactly. `Customer` and `customer` are different values, and so are `Acme` and `Acme` with a space after it.
@@ -890,11 +891,11 @@ The skill is guidance. The checks in the tool are what hold: an agent that skips
 
 ## Security
 
-Read [SECURITY.md](SECURITY.md). In short: no network code, no dependencies, no install scripts, one function that writes, nothing written over a file that was read, formula-like cells made safe in what it writes, an approval that runs out, outputs that are saved together or not at all, and nothing from a file printed raw to your terminal. It also says what the receipts folder, the chain and an agent's name do not prove. Tests check each promise on every change.
+Read [SECURITY.md](SECURITY.md). In short: no network code, no dependencies, no install scripts, one function that writes outputs and one that makes and removes the lock file of a receipts folder, nothing written over a file that was read, formula-like cells made safe in what it writes, an approval that runs out, outputs that are saved together or not at all, and nothing from a file printed raw to your terminal. It also says what the receipts folder, the chain and an agent's name do not prove. Tests check each promise on every change.
 
 ## More free GTM tools
 
-This is one of a series of open source tools. Each one is free, has no signup, and runs on your machine.
+This is one of a series of open source tools. Each one is free, has no signup, and runs on your machine. Three of them can optionally send text you pick to a model provider, with your own key, and only when you turn that on.
 
 | Tool | What it does | Code |
 |---|---|---|

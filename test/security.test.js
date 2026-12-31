@@ -82,7 +82,7 @@ test("the code cannot reach the network, run programs, or run text as code", () 
   });
 });
 
-test("only the command line file touches the file system, and it has exactly one function that writes", () => {
+test("only the command line file touches the file system, and it has exactly one function that writes outputs and one that takes and removes the lock of a receipts folder", () => {
   sources.forEach((file) => {
     const code = read(file);
     const writes = code.match(/fs\.(writeFile|appendFile|rm|unlink|rename|copyFile|cp|mkdir|mkdtemp|chmod|chown|symlink|link|truncate|utimes|open|write|createWriteStream)\w*/g) || [];
@@ -96,7 +96,19 @@ test("only the command line file touches the file system, and it has exactly one
   });
   const code = read("lib/cli.js");
   const functions = code.split(/\n(?=function |class |const \w+ = )/).filter((block) => /fs\.(writeFileSync|renameSync|unlinkSync)/.test(block));
-  assert.equal(functions.length, 1);
+  assert.equal(functions.length, 2);
+  // The lock of a receipts folder: one write that fails when the name is
+  // taken, and one delete, both of the lock file's own name and nothing else.
+  const locker = functions.filter((block) => /^function lockFolder\(/.test(block));
+  assert.equal(locker.length, 1);
+  assert.deepEqual(locker[0].match(/fs\.\w+\([^,)]+/g), ["fs.writeFileSync(lock", "fs.unlinkSync(lock"]);
+  assert.match(locker[0], /const lock = path\.join\(folder, LOCK_NAME\);/);
+  assert.equal((locker[0].match(/\block = /g) || []).length, 1);
+  assert.match(locker[0], /fs\.writeFileSync\(lock, [^\n]*\{ flag: "wx", mode: 0o600 \}\);/);
+  assert.match(code, /\nconst LOCK_NAME = "\.guardrail\.lock";\n/);
+  // The lock is released in a finally, so it goes however the run ends.
+  assert.match(code, /\} finally \{\n\s+if \(held\.release !== null\) held\.release\(\);\n\s+\}/);
+  functions.splice(functions.indexOf(locker[0]), 1);
   assert.match(functions[0], /^function saveFiles\(/);
   // The one writer always checks its targets first, and only ever writes to,
   // renames or removes a name it made itself or the checked place of an output.
