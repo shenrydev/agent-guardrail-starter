@@ -130,6 +130,97 @@ test("the README shows the real output of the two approver run on the sample", (
   assert.equal(JSON.parse(fs.readFileSync(sample("rules.json"), "utf8")).second_approver_over_records, undefined);
 });
 
+// The walkthrough of limits across runs, the chain and agent names. Its
+// times are read from the README: an approval time from each "Approval:"
+// line and the time of a run from the name of its receipt.
+test("the README shows the real output of the runs with an agent, a receipts folder and a limit across runs", (t) => {
+  const at = workspace(t);
+  const dir = path.dirname(at("x"));
+  fs.mkdirSync(at("receipts"));
+  const readme = read("README.md");
+  const part = readme.slice(readme.indexOf("### Limits across runs, receipts in a chain, and agent names"), readme.indexOf("## Commands"));
+  const agents = ["--rules", sample("rules-agents.json"), "--data", sample("accounts.csv")];
+  // Paths as typed from a folder that holds the outputs, next to the sample folder.
+  const typed = (text) => asTyped(text.split(dir + path.sep).join(""));
+  const shown = (result) => assert.ok(part.includes("```\n" + typed(result.out) + "\n```"), typed(result.out));
+  const approvals = part.match(/(?<=^Approval: )[^,]+(?=,)/gm).map((text) => Date.parse(text));
+  const runs = part.match(/(?<=^Receipt: receipts\/receipt-)\d{8}T\d{9}Z/gm).map((text) => Date.parse(text.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)(\d{3})Z$/, "$1-$2-$3T$4:$5:$6.$7Z")));
+  assert.equal(approvals.length, 2);
+  assert.equal(runs.length, 2);
+  assert.ok(approvals.concat(runs).every(Number.isFinite) && approvals[0] < runs[0] && runs[0] < approvals[1] && approvals[1] < runs[1]);
+
+  // The sample rules for these runs are the sample rules with two more rules, and the README shows both.
+  const rules = JSON.parse(fs.readFileSync(sample("rules-agents.json"), "utf8"));
+  const added = { max_records_per_day: rules.max_records_per_day, agents: rules.agents };
+  assert.deepEqual(rules, Object.assign(JSON.parse(fs.readFileSync(sample("rules.json"), "utf8")), added));
+  assert.ok(part.includes(fs.readFileSync(sample("rules-agents.json"), "utf8").split("\n").slice(-13, -2).join("\n")));
+
+  const checked = guardrailAt(approvals[0], "check", sample("plan-agent.csv"), ...agents);
+  assert.equal(checked.code, 1);
+  shown(checked);
+  assert.equal(guardrailAt(approvals[0], "approve", sample("plan-agent.csv"), "--all", ...agents, "--out", at("approved.csv")).code, 1);
+  const noFolder = guardrailAt(runs[0], "apply", at("approved.csv"), ...agents, "--out", at("accounts-new.csv"), "--receipt", at("receipt.json"));
+  assert.equal(noFolder.code, 2);
+  const first = guardrailAt(runs[0], "apply", at("approved.csv"), ...agents, "--out", at("accounts-new.csv"), "--receipts-folder", at("receipts"));
+  assert.equal(first.code, 0);
+  shown(first);
+  // The same agent again, a few minutes later: over its own limit.
+  assert.equal(guardrailAt(runs[0] + 3 * 60 * 1000, "approve", sample("plan-agent-2.csv"), "--all", ...agents, "--out", at("approved-2.csv")).code, 0);
+  const second = guardrailAt(runs[0] + 4 * 60 * 1000, "apply", at("approved-2.csv"), ...agents, "--out", at("accounts-new-2.csv"), "--receipts-folder", at("receipts"));
+  assert.equal(second.code, 1);
+  shown(second);
+  assert.equal(fs.existsSync(at("accounts-new-2.csv")), false);
+  // The other agent.
+  assert.equal(guardrailAt(approvals[1], "approve", sample("plan-routing.csv"), "--all", ...agents, "--out", at("approved-3.csv")).code, 0);
+  const third = guardrailAt(runs[1], "apply", at("approved-3.csv"), ...agents, "--out", at("accounts-new-3.csv"), "--receipts-folder", at("receipts"));
+  assert.equal(third.code, 0);
+  shown(third);
+  const names = fs.readdirSync(at("receipts")).sort();
+  assert.equal(names.length, 2);
+  const newest = fs.readFileSync(path.join(at("receipts"), names[1]), "utf8");
+  assert.ok(part.includes("```json\n" + newest.split("\n").slice(0, 9).join("\n") + "\n```"));
+  assert.equal(JSON.parse(newest).tool_version, version);
+
+  const whole = guardrail("verify-chain", at("receipts"));
+  assert.equal(whole.code, 0);
+  shown(whole);
+  const firstSha = first.out.match(/(?<=^Receipt SHA-256: )\S+$/m)[0];
+  const headed = guardrail("verify-chain", at("receipts"), "--head", firstSha);
+  assert.equal(headed.code, 0);
+  assert.ok(readme.includes("```\n" + headed.out.split("\n").find((line) => line.startsWith("--head:")) + "\n```"));
+  // One word of the first receipt is changed.
+  const file = path.join(at("receipts"), names[0]);
+  const edited = JSON.parse(fs.readFileSync(file, "utf8"));
+  edited.changes[0].reason = "Another reason, typed in later";
+  fs.writeFileSync(file, JSON.stringify(edited, null, 2) + "\n");
+  const broken = guardrail("verify-chain", at("receipts"));
+  assert.equal(broken.code, 1);
+  shown(broken);
+  const refused = guardrailAt(runs[1] + 60 * 1000, "apply", at("approved-3.csv"), ...agents, "--out", at("accounts-new-4.csv"), "--receipts-folder", at("receipts"));
+  assert.equal(refused.code, 1);
+  shown(refused);
+  assert.equal(fs.existsSync(at("accounts-new-4.csv")), false);
+});
+
+test("the documents say plainly what the receipts folder, the chain and an agent's name do not prove", () => {
+  const help = guardrail("--help").out;
+  assert.match(help, /^  --receipts-folder <folder>$/m);
+  assert.match(help, /^  --head <hash> /m);
+  assert.match(help, /This holds only while the receipts stay in the folder\./);
+  ["README.md", "SECURITY.md"].forEach((name) => {
+    const text = read(name);
+    assert.match(text, /holds only if the receipts are kept in (that|the) folder/, name);
+    assert.match(text, /[Dd]eleting (them|the receipts) defeats (it|the limit)/, name);
+    assert.match(text, /chain helps only if its head/, name);
+    assert.match(text, /name in a file is not proof of identity/, name);
+    ["max_records_per_day", "verify-chain", "--receipts-folder", "--head"].forEach((word) => assert.ok(text.includes(word), `${name}: ${word}`));
+  });
+  ["too_many_records_per_day", "receipts_chain_broken", "agent_missing", "agent_unknown", "bad_agent"].forEach((code) => assert.ok(read("CHANGELOG.md").includes("`" + code + "`"), code));
+  const skill = read("skills/safe-crm-changes/SKILL.md");
+  assert.match(skill, /Never delete, move, rename or edit a receipt/);
+  assert.match(skill, /Never use another agent's name/);
+});
+
 test("the README names every reason apply gives for a plan that lacks its approvers, and --help names the two options", () => {
   const readme = read("README.md");
   ["approver_missing", "second_approver_missing", "second_approver_same", "approvers_malformed"].forEach((code) => {
@@ -146,16 +237,19 @@ test("the README names every reason apply gives for a plan that lacks its approv
 
 test("the README lists every violation code the check can give, and every rule", () => {
   const readme = read("README.md");
-  const codes = new Set(read("lib/check.js").match(/(?<=add\("|code: ")[a-z_]+/g));
-  assert.equal(codes.size, 18);
+  const codes = new Set(read("lib/check.js").match(/(?<=add\("|whole\("|code: ")[a-z_]+/g));
+  assert.equal(codes.size, 23);
   codes.forEach((code) => assert.ok(readme.includes("| `" + code + "` |"), code));
   require("../lib/rules.js").KEYS.forEach((key) => assert.ok(readme.includes("| `" + key + "` |"), key));
+  // Every rule a section for one agent may hold is named where sections are explained.
+  const sections = readme.slice(readme.indexOf("A section under `agents` may hold"));
+  require("../lib/rules.js").AGENT_KEYS.forEach((key) => assert.ok(sections.slice(0, 400).includes("`" + key + "`"), key));
 });
 
 test("the README and --help name every command and exit code", () => {
   const readme = read("README.md");
   const help = guardrail("--help").out;
-  ["check", "preview", "approve", "apply", "undo", "init"].forEach((command) => {
+  ["check", "preview", "approve", "apply", "verify-chain", "undo", "init"].forEach((command) => {
     assert.ok(readme.includes("### " + command), command);
     assert.match(help, new RegExp("^  " + command + " ", "m"));
   });

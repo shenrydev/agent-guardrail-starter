@@ -7,14 +7,14 @@ A plan, limits, approval, a receipt and an undo between an automated agent and c
 An agent that can read your CRM is useful. An agent that can write to it can reassign a thousand accounts, blank a field or overwrite good data with a guess, in seconds, and you find out later. The fix is not a smarter agent. It is five plain things every write should pass through:
 
 1. **A plan.** The agent writes down every change it wants to make, one cell per row, with the value it expects to replace and a reason.
-2. **Limits.** Rules you wrote say which fields may change, which never may, what values are allowed, and how much one plan may touch.
+2. **Limits.** Rules you wrote say which fields may change, which never may, what values are allowed, how much one plan may touch, and how much may change in 24 hours. A section of the rules can hold a tighter set for one named agent.
 3. **Approval.** A person reads the plan and says yes, in a separate step that leaves its own file. The approval carries its time and runs out: 24 hours unless your rules say otherwise. A plan that touches more records than your rules allow one person to approve needs a second approver with a different name.
-4. **A receipt.** Every applied change is recorded with its old and new value, and with fingerprints of the data, the plan and the rules.
+4. **A receipt.** Every applied change is recorded with its old and new value, and with fingerprints of the data, the plan and the rules. Receipts kept in one folder each name the one before it, so a changed or missing one shows.
 5. **An undo.** The receipt can reverse the run.
 
-This tool is a small, working version of those five things. Version 0.3.0 works on CSV files on your machine: an export from your CRM, a plan, and a rules file. It never connects to a CRM and has no network code at all. Use it as it is for bulk changes that go through an export and an import, or read it as a pattern for the write path of your own agent.
+This tool is a small, working version of those five things. Version 0.4.0 works on CSV files on your machine: an export from your CRM, a plan, and a rules file. It never connects to a CRM and has no network code at all. Use it as it is for bulk changes that go through an export and an import, or read it as a pattern for the write path of your own agent.
 
-It has no dependencies. It is eleven small files you can read in one sitting.
+It has no dependencies. It is twelve small files you can read in one sitting.
 
 ## Install
 
@@ -259,6 +259,186 @@ These are real runs, a minute apart, and a test repeats them with the clock set 
 
 The names are text in a file. This tool does not log anyone in and cannot prove who typed a name. What the rule gives you is a second step that has to happen, a file that records two names and two times, and a receipt that keeps them. [SECURITY.md](SECURITY.md) says what that is worth and what it is not.
 
+### Limits across runs, receipts in a chain, and agent names
+
+The limits above are for one plan. An agent that is held to 15 records a plan can still send ten plans. Three things close that gap, and they work together: a limit that is counted across runs, a folder of receipts that the count is read from, and a name for the agent in the plan.
+
+`sample/rules-agents.json` is the sample rules with two more rules. `max_records_per_day` lets all runs together change 10 records in 24 hours. `agents` holds a section for each of two made-up agents:
+
+```json
+  "max_records_per_day": 10,
+  "agents": {
+    "enrichment-bot": {
+      "allowed_fields": ["Phone", "Industry", "Website"],
+      "max_records_per_day": 4
+    },
+    "routing-bot": {
+      "allowed_fields": ["Owner", "Stage"],
+      "max_records": 5
+    }
+  }
+```
+
+`sample/plan-agent.csv` is a plan of 4 changes with one more column, `agent`, that says `enrichment-bot` on every row. Three rows change a phone number, an industry and a website. The fourth changes an owner, which is not that agent's to change:
+
+```bash
+node bin/guardrail.js check sample/plan-agent.csv --rules sample/rules-agents.json --data sample/accounts.csv
+```
+
+```
+Plan: sample/plan-agent.csv (4 rows)
+Data: sample/accounts.csv (30 records)
+Rules: sample/rules-agents.json
+Agent: enrichment-bot. Its section of the rules applies. The name is text in the plan, not proof of which program wrote it.
+
+Rows checked: 4
+Pass: 3
+Fail: 1
+Records touched: 4 of 30 (13.3%)
+
+Violations:
+  Row 5  A-1003  Owner  field_not_allowed
+    "Owner" is not in allowed_fields for the agent "enrichment-bot".
+
+Result: 1 violation in 1 row.
+Not checked: max_records_per_day. It is counted from past receipts, so give --receipts-folder to check it. apply refuses to run without the folder.
+```
+
+The same owner change is in `sample/plan-clean.csv`, where no agent is named, and under the sample rules it passes. Here it is stopped by the section for `enrichment-bot`. A section is added on top of the rules for everyone: a change has to pass both, so a section can only make a run stricter for its agent.
+
+The last line is about the limit across runs. It is counted from the receipts of past runs, and this tool keeps nothing between runs by itself. So you name a folder, and `apply` saves each receipt into it and reads the ones already there. Make the folder, approve the three rows that pass, and apply:
+
+```bash
+mkdir receipts
+```
+
+```bash
+node bin/guardrail.js approve sample/plan-agent.csv --all --rules sample/rules-agents.json --data sample/accounts.csv --out approved.csv
+```
+
+```bash
+node bin/guardrail.js apply approved.csv --rules sample/rules-agents.json --data sample/accounts.csv --out accounts-new.csv --receipts-folder receipts
+```
+
+```
+Approval: 2026-12-31T07:21:36.905Z, less than a minute old. Limit: 24 hours.
+Agent: enrichment-bot. Its section of the rules applies. The name is text in the plan, not proof of which program wrote it.
+Applied: 3 changes to 3 records
+Skipped: 1 row not approved
+Saved: accounts-new.csv
+Receipt: receipts/receipt-20261231T072218234Z-93ab1b37.json
+Receipt SHA-256: 1a73415e7c8ffb57dd25e41e4c57f2cf53e5552d3a63e55eef571ea65be8de6c
+Receipt before it: none, this is the first in the folder
+Last 24 hours: 0 records in 0 runs before this one, 3 with it. Limit: 10.
+Last 24 hours: 0 records in 0 runs before this one, 3 with it. Limit: 4 for the agent "enrichment-bot".
+Note the receipt SHA-256 where an agent cannot write. "guardrail verify-chain receipts --head <that hash>" then shows whether this receipt and the ones before it are still there, unchanged.
+Original data SHA-256: 9f8b750b1ab5c46dc71560502355e1431d21bb4a97113bad8ee59261c4d2e826
+Changed data SHA-256:  b8a70feea59a62a7534ab4e8dca99c36ff84c0e39c34c36fca1b6b605014d856
+The original file was not changed. To reverse this run: guardrail undo receipts/receipt-20261231T072218234Z-93ab1b37.json --data accounts-new.csv --out <restored.csv>
+```
+
+`--receipts-folder` takes the place of `--receipt`. The tool picks the file name, from the time of the run and the start of the plan's hash, and never replaces a receipt that is there. With these rules, `apply` without the folder stops with exit code 2 and says the folder is needed.
+
+A second plan from the same agent, a few minutes later, is `sample/plan-agent-2.csv`: 2 more records. Approved the same way as `approved-2.csv` and applied to the same folder, it is refused:
+
+```
+Plan: approved-2.csv (2 rows)
+Data: sample/accounts.csv (30 records)
+Rules: sample/rules-agents.json
+Agent: enrichment-bot. Its section of the rules applies. The name is text in the plan, not proof of which program wrote it.
+
+Only the 2 approved rows were checked.
+
+Rows checked: 2
+Pass: 2
+Fail: 0
+Records touched: 2 of 30 (6.7%)
+
+Violations:
+  Whole plan  too_many_records_per_day
+    This plan touches 2 records. The receipts in the folder show 3 records changed by the agent "enrichment-bot" in the last 24 hours, in 1 run. Together that is 5. The rules allow 4 in 24 hours for that agent.
+
+Result: 1 violation in the plan as a whole.
+Refused: the plan as a whole fails the check. Nothing was written.
+```
+
+Three records in the last 24 hours and two more make five, and the section allows `enrichment-bot` four. Nothing was written. A third plan, `sample/plan-routing.csv`, names `routing-bot` and changes one record. The limit of the other agent does not count against it, and the limit for everyone has room:
+
+```
+Approval: 2026-12-31T07:27:34.040Z, less than a minute old. Limit: 24 hours.
+Agent: routing-bot. Its section of the rules applies. The name is text in the plan, not proof of which program wrote it.
+Applied: 1 change to 1 record
+Skipped: 0 rows not approved
+Saved: accounts-new-3.csv
+Receipt: receipts/receipt-20261231T072804116Z-9ad27cf3.json
+Receipt SHA-256: eb96f395461ea693d92eadeba97d63dd6a418d1878ba6f65d9c171736526c4a4
+Receipt before it: 1a73415e7c8ffb57dd25e41e4c57f2cf53e5552d3a63e55eef571ea65be8de6c
+Last 24 hours: 3 records in 1 run before this one, 4 with it. Limit: 10.
+Note the receipt SHA-256 where an agent cannot write. "guardrail verify-chain receipts --head <that hash>" then shows whether this receipt and the ones before it are still there, unchanged.
+Original data SHA-256: 9f8b750b1ab5c46dc71560502355e1431d21bb4a97113bad8ee59261c4d2e826
+Changed data SHA-256:  f06166454623fca023ade7010a289eb1c47029779dc404f645487458fa832a25
+The original file was not changed. To reverse this run: guardrail undo receipts/receipt-20261231T072804116Z-9ad27cf3.json --data accounts-new-3.csv --out <restored.csv>
+```
+
+This receipt holds the SHA-256 of the one before it:
+
+```json
+{
+  "tool": "agent-guardrail-starter",
+  "tool_version": "0.4.0",
+  "receipt_version": 1,
+  "applied_at": "2026-12-31T07:28:04.116Z",
+  "approved_at": "2026-12-31T07:27:34.040Z",
+  "agent": "routing-bot",
+  "previous_receipt_sha256": "1a73415e7c8ffb57dd25e41e4c57f2cf53e5552d3a63e55eef571ea65be8de6c",
+  "id_column": "Account ID",
+```
+
+That link is what `verify-chain` walks:
+
+```bash
+node bin/guardrail.js verify-chain receipts
+```
+
+```
+Receipts folder: receipts
+Receipts: 2
+Chained: 2
+Not chained: 0
+
+Result: intact. Each chained receipt names the one before it, back to the first.
+Newest: receipt-20261231T072804116Z-9ad27cf3.json
+Newest SHA-256: eb96f395461ea693d92eadeba97d63dd6a418d1878ba6f65d9c171736526c4a4
+What this shows: no chained receipt before the newest was changed or removed after the next one was written. What it cannot show: that the newest receipts are all still here. Someone who can write to this folder can remove the last ones, or write a whole new chain. Note the newest SHA-256 where they cannot write, and check it later with --head.
+```
+
+Now change one word in the first receipt, the reason of a change, and run it again:
+
+```
+Receipts folder: receipts
+Receipts: 2
+Chained: 2
+Not chained: 0
+
+Result: broken. 2 problems. The first, in the order the receipts were written:
+  receipt-20261231T072218234Z-93ab1b37.json: No later receipt names it, and it is not the newest. It was changed after the receipt that follows it was written, or that receipt was removed.
+apply refuses this folder. Find out what happened to the receipt first. To go on after that, keep this folder as it is and start a new one.
+```
+
+The exit code is 1. The changed file no longer has the hash that the second receipt names. `apply` refuses a folder in this state too, and writes nothing:
+
+```
+Refused: The receipts in receipts do not form a whole chain. receipt-20261231T072218234Z-93ab1b37.json: No later receipt names it, and it is not the newest. It was changed after the receipt that follows it was written, or that receipt was removed. 1 more problem after it. Run "guardrail verify-chain" on the folder. Nothing was written.
+```
+
+These are real runs on the sample files, and a test repeats them with the clock set to the same times.
+
+What this is worth, plainly:
+
+- **The limit holds only if the receipts are kept in that folder.** The count is the receipts. Someone who can delete files in the folder can empty it, and deleting the receipts defeats the limit: the count starts again from zero. The same goes for pointing `apply` at a new, empty folder. Keep the folder where the agent cannot write, and run `apply` from an account that can.
+- **The chain shows a change or a gap behind the newest receipt. It does not show that the newest receipts are still there.** Nothing names the newest receipt, so removing the last one or the last few leaves a shorter chain that reads as whole. Someone who can write to the folder can also write a whole new chain. The chain helps only if its head, the newest SHA-256, is kept where that person cannot write. Note it after each run and give it to `verify-chain --head`.
+- **A name in a file is not proof of identity.** The `agent` column is text that the writer of the plan typed. An agent can type another agent's name, or one with a looser section. So set the rules for everyone to the most you would allow anyone, and treat the sections as a way to hold honest agents to their own job and to see in the receipts who claimed what.
+
 ## Commands
 
 ### check
@@ -298,8 +478,15 @@ It prints a summary, then each violation with its plan row number. Row 1 is the 
 | `too_many_changes` | The plan has more rows than `max_changes`. |
 | `too_many_records` | The plan touches more records than `max_records`. |
 | `too_large_share` | The plan touches a larger share of the records than `max_percent_of_records`. |
+| `too_many_records_per_day` | With the receipts of the last 24 hours, the plan would take the count of changed records over `max_records_per_day`, for everyone or for the plan's agent. Only counted when a receipts folder is given. |
+| `receipts_chain_broken` | `check` was given a receipts folder whose receipts do not form a whole chain. `apply` would refuse it. |
+| `agent_missing` | The plan names no agent and the rules ask for one. |
+| `agent_unknown` | The plan names an agent and the rules have sections for agents, but none for that name. |
+| `bad_agent` | The rows of the plan do not all name the same agent, or the name is not a name. |
 
-Options: `--json` prints the result as JSON for a program. `--format markdown` prints tables to paste into a ticket or a chat. `--approved-only` checks only rows marked approved, which is what `apply` does.
+Options: `--json` prints the result as JSON for a program. `--format markdown` prints tables to paste into a ticket or a chat. `--approved-only` checks only rows marked approved, which is what `apply` does. `--receipts-folder <folder>` reads the receipts in that folder and counts `max_records_per_day` as `apply` would. It writes nothing there.
+
+When the rules set `max_records_per_day` and no folder is given, the limit is not checked and the last line says so. The exit code is not changed by that line. With the folder, one line for each limit gives the count before this plan and with it. With `--json` the same is under `records_per_day`, a key that is there only when the rules set such a limit or a folder was given. When the plan names an agent, a line under `Rules:` says which one and whether a section of the rules applies, and `--json` has it under `agent`. In Markdown output an `@` in front of a letter or a digit is followed by an empty comment, `<!-- -->`, so a cell cannot mention anyone where the text is pasted.
 
 When the plan has approved rows, the last line reports the approval: when it was given, how old it is and the limit, or why `apply` would refuse it. A plain `check` only reports this. With `--approved-only` it answers what `apply` would, so an expired or unusable approval makes the exit code 1. With `--json` the same facts are under `approval`.
 
@@ -402,6 +589,7 @@ The exit code is 1 here, because not everything that was asked for was approved.
 
 ```bash
 guardrail apply <plan.csv> --rules <rules.json> --data <export.csv> --out <new.csv> --receipt <receipt.json>
+guardrail apply <plan.csv> --rules <rules.json> --data <export.csv> --out <new.csv> --receipts-folder <folder>
 ```
 
 Runs the full check on the approved rows, and refuses to write anything if one of them fails. Then it writes two files: a copy of the export with the approved changes in it, and the receipt.
@@ -419,9 +607,13 @@ Runs the full check on the approved rows, and refuses to write anything if one o
 - The export is never changed. `--out` and `--receipt` can never be a file that was read, and never replace an existing file unless you pass `--force`.
 - The changed file and the receipt are saved together or not at all. Both names and their folders are checked before anything is written, each file is written whole under a temporary name first, and if one cannot be saved the other is taken back. A run that cannot finish leaves no changed file without its receipt.
 - Only the changed cells differ in the new file. Quotes, spacing, line endings and every other cell are copied byte for byte.
-- `--dry-run` prints what would change and writes nothing. It does not need `--out` or `--receipt`.
+- `--receipts-folder <folder>` saves the receipt in that folder in place of `--receipt`, which it cannot be used with. The folder must be there: this tool does not make folders. The file is named `receipt-<time of the run>-<first 8 characters of the plan's SHA-256>.json`, and a receipt in the folder is never replaced, with `--force` or without. The receipt holds the SHA-256 of the newest receipt already in the folder under `previous_receipt_sha256`, or the word `none` when it is the first. Every file in the folder whose name ends in `.json` is read first. Other files, files whose names start with a dot and folders inside it are left alone.
+- A folder whose receipts do not form a whole chain is refused, also in a dry run: a `.json` file that is not a receipt, a receipt that names one that is not there, two that name the same one. `verify-chain` gives the detail. With `--json`, `refused` is `receipts_chain_broken`.
+- When the rules set `max_records_per_day`, for everyone or in the section of the plan's agent, `--receipts-folder` is needed and `apply` stops with exit code 2 without it. The count is the records changed by the receipts whose run was less than 24 hours before this one, plus the records this plan touches. A record changed in two runs counts twice. A run that was reversed with `undo` still counts. A receipt with a time ahead of the clock counts. Equal to the limit is allowed.
+- A folder holds up to 10,000 receipts. Past that, start a new folder and keep the old one.
+- `--dry-run` prints what would change and writes nothing. It does not need `--out`, `--receipt` or `--receipts-folder`, unless the rules set `max_records_per_day`, which needs the folder to count from.
 - `--plan-sha256 <hash>` refuses to run unless the plan file has that SHA-256.
-- `--json` prints the counts and hashes as JSON, with the approval under `approval`. A refused approval gives `refused` as `plan_expired`, `data_changed_since_approval`, `approval_time_missing`, `approval_malformed` or `approval_in_future`. A plan that lacks the approvers the rules ask for gives `approver_missing`, `second_approver_missing`, `second_approver_same` or `approvers_malformed`. The names, the count of records and the limit are under `approvers`, next to `approval`, in the output of `check`, `preview` and `apply`.
+- `--json` prints the counts and hashes as JSON, with the approval under `approval`. A refused approval gives `refused` as `plan_expired`, `data_changed_since_approval`, `approval_time_missing`, `approval_malformed` or `approval_in_future`. A plan that lacks the approvers the rules ask for gives `approver_missing`, `second_approver_missing`, `second_approver_same` or `approvers_malformed`. The names, the count of records and the limit are under `approvers`, next to `approval`, in the output of `check`, `preview` and `apply`. A run into a receipts folder adds `receipt`, with the file, its SHA-256 and `previous_receipt_sha256`, and `records_per_day`. A plan that names an agent adds `agent`. None of the three keys is there otherwise.
 
 ```bash
 guardrail apply approved.csv --rules sample/rules.json --data sample/accounts.csv --dry-run
@@ -441,6 +633,33 @@ Dry run. Would apply 8 changes to 7 records:
 Would skip 0 rows that are not approved.
 Nothing was written.
 ```
+
+### verify-chain
+
+```bash
+guardrail verify-chain <folder> [--head <hash>]
+```
+
+Reads every receipt in a receipts folder and checks that each one names the one before it. It writes nothing. The exit code is 0 when the chain is whole, 1 when it is broken, and 2 when the folder cannot be read.
+
+It reports the first break in the order the receipts were written, with the file name, and how many problems there are in all. What it finds:
+
+- a receipt that names a SHA-256 no file in the folder has: the one before it was removed, or changed after this one was written
+- a receipt that no later receipt names and that is not the newest: it was changed, or the one after it was removed
+- two receipts that name the same one before them, or two that both say they were the first
+- a `.json` file that does not read as a receipt
+
+`--head <hash>` also checks that the receipt with that SHA-256 is in the folder. Use it with a hash you noted after a run, from the `Receipt SHA-256:` line of `apply`. Later runs do not make it fail: the answer says how many receipts were written after it. If no file has the hash, the exit code is 1. With the two receipts of the walkthrough and the hash of the first:
+
+```
+--head: receipt-20261231T072218234Z-93ab1b37.json has that SHA-256, with 1 receipt written after it. It and every chained receipt before it are still here, unchanged since you noted the hash.
+```
+
+`--json` prints the counts, every problem, the newest receipt and the answer to `--head`.
+
+What a whole chain shows: no chained receipt before the newest was changed or removed after the next one was written. What it does not show: that the newest receipts are all still there, or that the folder was not written anew from the start by someone who can write to it. A chain helps only if its head is kept where an editor cannot write. That is what `--head` is for.
+
+Receipts from before version 0.4.0, and receipts saved with `--receipt` and moved into the folder, have no link. They stay readable, `undo` works from them, and they count for `max_records_per_day`. `verify-chain` counts them as not chained and checks nothing about them, with one exception: the first chained receipt of a folder names the newest receipt that was there, so that one is held by the chain from then on.
 
 ### undo
 
@@ -502,8 +721,9 @@ A CSV file. One row is one cell change.
 | `approved_by` | Written by `approve --approver`: the name of the person who approved. Not there when no name was given. Leave it out of a plan you write. |
 | `second_approved_by` | Written by `approve --second-approver`: the name of the second person. Leave it out of a plan you write. |
 | `second_approved_at` | Written by `approve --second-approver`: the time of the second approval, in the same form as `approved_at`. Leave it out of a plan you write. |
+| `agent` | Optional. The name of the agent that wrote the plan, the same on every row. Up to 100 characters of plain text that starts with a letter or a digit. `approve` keeps it, and `apply` records it in the receipt. |
 
-The first four columns are needed. Header names are read in any letter case, and other columns are kept and ignored. A plan saved by version 0.1.0 has no `approved_at` and no `approved_data_sha256` column. It still reads, checks and previews. `apply` takes it only after it is approved again, or when the rules turn the age limit off. A plan approved by version 0.2.0 has no approver columns. It applies as before, unless the rules ask for two approvers and it is over that limit. This version has no row deletes and no new records: a plan can only change cells of records that exist.
+The first four columns are needed. Header names are read in any letter case, and other columns are kept and ignored. A plan saved by version 0.1.0 has no `approved_at` and no `approved_data_sha256` column. It still reads, checks and previews. `apply` takes it only after it is approved again, or when the rules turn the age limit off. A plan approved by version 0.2.0 has no approver columns. It applies as before, unless the rules ask for two approvers and it is over that limit. A plan without an `agent` column, or with the column blank on every row, names no agent and reads as it did before version 0.4.0. A plan where some rows name an agent and others do not, or where two names appear, is refused as `bad_agent`: one plan is the work of one agent. A column that was already called `agent` in a plan of yours is now read this way. This version has no row deletes and no new records: a plan can only change cells of records that exist.
 
 ### The rules
 
@@ -523,6 +743,21 @@ A JSON file. Only `id_column` is needed. Unknown keys are refused, and so is a v
 | `min_reason_length` | whole number, 0 to 10000 | The least number of characters in a reason. |
 | `max_plan_age_hours` | number above 0, up to 8760, or `false` | How old an approval may be when `apply` runs. Default 24. Part of an hour is fine: `0.5` is 30 minutes. `false` turns the limit off, and only the word `false` does. |
 | `second_approver_over_records` | whole number, 0 or more | When the approved rows touch more records than this, `apply` needs two different approvers in the approved file. `0` asks for two on every plan. No default: a rules file without it never asks for a second approver, which is how rules files from before this rule read. |
+
+| `max_records_per_day` | whole number, 1 or more | The most records all runs together may change in 24 hours, counted from the receipts in the folder given with `--receipts-folder`. No default: a rules file without it has no such limit. |
+| `agents` | object: agent name to a section of rules | Rules for one agent, added on top of the rules for everyone. See below. Up to 100 agents. |
+| `require_agent` | `true` or `false` | Whether every plan must name an agent. Default `true` when `agents` holds a section, `false` when it does not. |
+
+A section under `agents` may hold six rules, each with the meaning it has for everyone: `allowed_fields`, `protected_fields`, `max_changes`, `max_records`, `max_percent_of_records` and `max_records_per_day`. Any other key in a section is refused, so a section cannot turn the age limit off or change who must approve.
+
+- The plan's `agent` column picks the section. Names are compared by their letters and digits only, in any letter case, so `enrichment-bot`, `Enrichment Bot` and `enrichment_bot` are one agent, and two sections for one agent are refused.
+- A change must pass the rules for everyone and the section. A field has to be in both allow lists where both are set, a field on either deny list is refused, and for each limit the lower number wins. A section never loosens anything.
+- `max_records_per_day` in a section counts only the runs whose receipt names that agent. The one for everyone counts every run.
+- When the rules have sections, a plan that names an agent with no section is refused as `agent_unknown`, so a misspelled name does not slip past its section. A plan that names no agent is refused as `agent_missing`, unless the rules say `"require_agent": false`. Then it is held to the rules for everyone only.
+- When the rules have no sections, a name in the plan is recorded in the receipt and changes nothing else.
+- A column named in any section must be in the data file, whichever agent the plan names.
+
+The name is text in the plan. This tool cannot tell which program wrote a plan, and an agent can type another agent's name. See [What it does not do](#what-it-does-not-do).
 
 Every rule but one can only make a run stricter. `max_plan_age_hours` is the one that can also loosen it: a larger number, or `false`. Each run that uses an approval says which limit applied, and the receipt holds the SHA-256 of the rules file that set it.
 
@@ -558,7 +793,7 @@ A JSON file written by `apply`. It is the record of the run and what `undo` work
 ```json
 {
   "tool": "agent-guardrail-starter",
-  "tool_version": "0.3.0",
+  "tool_version": "0.4.0",
   "receipt_version": 1,
   "applied_at": "2026-12-29T00:33:57.970Z",
   "approved_at": "2026-12-29T00:33:57.863Z",
@@ -611,17 +846,22 @@ When the plan names its approvers, the receipt has up to three more keys right a
 
 Each is left out when the plan has no such value, so the receipt of a run with no names has the keys it had in version 0.2.0. Receipts from versions 0.1.0 and 0.2.0 still work with `undo`.
 
+Since version 0.4.0 two more keys can follow those: `agent`, the name in the plan's `agent` column, and `previous_receipt_sha256`, written by a run with `--receipts-folder`. It holds the SHA-256 of the receipt that was newest in the folder before this one, or the word `none` for the first. A run with no agent and no receipts folder writes neither, so its receipt has the keys it had in version 0.3.0. Receipts from every earlier version still read, still work with `undo`, and can sit in a receipts folder, where they count for the limit and are not chained.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
 | 0 | Clean, or the work was done. |
-| 1 | The plan has violations, or a run was refused: nothing approved, an approved row fails, the plan is not the approved file, the approval is expired or not usable, the plan lacks an approver the rules ask for, the data file is not the one the plan was approved against, the data file is not the one in the receipt, or an undo left cells alone. |
+| 1 | The plan has violations, or a run was refused: nothing approved, an approved row fails, the plan is not the approved file, the approval is expired or not usable, the plan lacks an approver the rules ask for, the data file is not the one the plan was approved against, the data file is not the one in the receipt, an undo left cells alone, a run would go over `max_records_per_day`, the receipts folder holds a broken chain, or `verify-chain` found a break or did not find the hash given with `--head`. |
 | 2 | A mistake in the command, or a file that cannot be read or is not what it should be. |
 
 ## Limits
 
 - Files up to 50 MB. Data files and plans up to 500,000 rows. Rules files up to 64 KB. A larger file is refused, not cut short.
+- A receipts folder holds up to 10,000 receipts, each up to 50 MB. All of them are read on every run that names the folder.
+- A day is the 24 hours before the run, on this machine's clock. It is not a calendar day.
+- Two runs into one receipts folder at the same moment can both name the same receipt before them. `verify-chain` reports that as a break. Run them one after the other.
 - CSV only, in UTF-8. Comma, semicolon, tab and pipe delimiters are found by themselves. The changed file keeps the delimiter of the export.
 - Records are found by ID. An ID that is on two rows of the data cannot be changed.
 - Values are compared exactly. `Customer` and `customer` are different values, and so are `Acme` and `Acme` with a space after it.
@@ -636,18 +876,21 @@ Each is left out when the plan has no such value, so the receipt of a run with n
 - **It is not a substitute for backups or permissions in the CRM itself.** Field permissions, validation rules, audit logs and backups in the CRM are the real last line. Keep them. This tool is the step before.
 - **It cannot tell who typed the approval time.** The time and the data hash are cells of the approved file. Someone who can edit that file can write a new time into it, or the word `none` over the data hash. The age limit guards against an honest old approval, not against a forged one. `--plan-sha256` is what catches an edit.
 - **It cannot tell who typed a name.** An approver's name is a cell of the approved file, like the time. This tool has no accounts and no login, so two names in a file are not proof that two people looked. One person can type a second name. The rule makes a second step necessary and leaves a record of who was named. Proof of identity has to come from where the approved file is kept and who can write to it.
+- **It cannot tell which agent wrote a plan.** The `agent` column is a cell of the plan, like every other. A name in a file is not proof of identity: an agent can leave its name out, type another agent's name, or type one with a looser section. With sections in the rules a plan with no name or an unknown name is refused, but a wrong name that has a section is taken as it is. The rules for everyone are the real ceiling.
+- **It cannot keep a count if the receipts are gone.** `max_records_per_day` is counted from the receipts in the folder you name, and from nothing else. The limit holds only if the receipts are kept in that folder. Deleting them defeats it, and so does naming another folder. Keep the folder where an agent cannot write or delete.
+- **It cannot prove that a receipts folder is complete.** The chain shows a receipt that was changed or removed behind the newest one. Removing the newest receipts, or writing the whole folder anew, leaves a chain that reads as whole. Only a copy of the newest SHA-256, kept where the folder's editor cannot write and checked with `verify-chain --head`, shows that.
 - **It cannot tell who typed `yes`.** It makes approval a separate, visible step with its own file and fingerprint. Keeping that file out of an agent's reach is up to you. [SECURITY.md](SECURITY.md) says exactly what the fingerprints prove and what they do not.
 - **It does not judge whether a change is right.** It checks that a change is the one that was planned, inside the limits, and approved.
 
 ## Use it with a coding agent
 
-`skills/safe-crm-changes/SKILL.md` is a skill file for coding agents that support them. It teaches the agent to never edit a CRM export or call a write API directly, and to instead write a plan, run `guardrail check`, show you the preview, wait for your approval, apply to a copy, and offer the undo. It also tells the agent what to do when an approval has run out: show the plan against today's data and ask again, never stretch the limit. Copy the `safe-crm-changes` folder to wherever your agent reads skills from.
+`skills/safe-crm-changes/SKILL.md` is a skill file for coding agents that support them. It teaches the agent to never edit a CRM export or call a write API directly, and to instead write a plan, run `guardrail check`, show you the preview, wait for your approval, apply to a copy, and offer the undo. It also tells the agent what to do when an approval has run out: show the plan against today's data and ask again, never stretch the limit. And it tells the agent to put its own name in the `agent` column when you give it one, and never to delete, move or edit a receipt. Copy the `safe-crm-changes` folder to wherever your agent reads skills from.
 
 The skill is guidance. The checks in the tool are what hold: an agent that skips the skill still cannot get an unapproved or out-of-bounds row through `apply`.
 
 ## Security
 
-Read [SECURITY.md](SECURITY.md). In short: no network code, no dependencies, no install scripts, one function that writes, nothing written over a file that was read, formula-like cells made safe in what it writes, an approval that runs out, outputs that are saved together or not at all, and nothing from a file printed raw to your terminal. Tests check each promise on every change.
+Read [SECURITY.md](SECURITY.md). In short: no network code, no dependencies, no install scripts, one function that writes, nothing written over a file that was read, formula-like cells made safe in what it writes, an approval that runs out, outputs that are saved together or not at all, and nothing from a file printed raw to your terminal. It also says what the receipts folder, the chain and an agent's name do not prove. Tests check each promise on every change.
 
 ## More free GTM tools
 

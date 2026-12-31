@@ -2,6 +2,36 @@
 
 What changed in each version of Agent Guardrail Starter, newest first. Written from the commit history.
 
+## 0.4.0 (2026-12-31)
+
+Limits that are counted across runs, receipts that each name the one before them, and rules for one named agent.
+
+Added
+
+- A new rule, `max_records_per_day`: a whole number, 1 or more. `apply` counts the records changed by the receipts of the last 24 hours in a folder you name, adds the records the plan touches, and refuses the run when the sum is over the limit. The refusal gives the counts. Equal to the limit is allowed. There is no default: a rules file without the rule has no such limit.
+- `apply --receipts-folder <folder>` saves the receipt into that folder in place of `--receipt`, under a name the tool picks from the time of the run and the plan's hash. It reads every `.json` file in the folder first. A receipt there is never replaced, with `--force` or without. With `max_records_per_day` in the rules, `apply` stops with exit code 2 when the folder is not given.
+- Each receipt saved that way holds `previous_receipt_sha256`: the SHA-256 of the receipt that was newest in the folder before it, or the word `none` for the first.
+- A new command, `verify-chain <folder>`, walks the folder and reports the first receipt that does not fit the one before it. `--head <hash>` also checks that the receipt with that SHA-256 is still there. `apply` refuses to add to a folder whose chain is broken, with `refused` set to `receipts_chain_broken` in `--json`.
+- An optional plan column, `agent`: the name of the agent that wrote the plan, the same on every row. It is shown by `check`, `preview`, `approve` and `apply` and recorded in the receipt as `agent`.
+- A new rule, `agents`: a section of rules for each named agent, with `allowed_fields`, `protected_fields`, `max_changes`, `max_records`, `max_percent_of_records` and `max_records_per_day`. A section is added on top of the rules for everyone and can only narrow them. `max_records_per_day` in a section counts that agent's receipts only.
+- A new rule, `require_agent`: whether every plan must name an agent. It is on by default when the rules have a section for an agent.
+- Five new violation codes: `too_many_records_per_day`, `receipts_chain_broken`, `agent_missing`, `agent_unknown` and `bad_agent`.
+- `check --receipts-folder <folder>` counts the limit as `apply` would and writes nothing. Without the folder, `check` says the limit was not checked.
+- Sample files for the new walkthrough in the README: `sample/rules-agents.json`, `sample/plan-agent.csv`, `sample/plan-agent-2.csv` and `sample/plan-routing.csv`.
+
+Changed
+
+- A plan column that was already named `agent` is now read as the agent's name. A plan where the rows do not agree on it is refused.
+- In Markdown output, an `@` in front of a letter or a digit is now followed by an empty comment, `<!-- -->`, so a cell cannot mention a person where the text is pasted. This changes the Markdown text of a cell that holds an e-mail address. Plain text, JSON and CSV output are as they were.
+- `apply` says "the plan as a whole fails the check" when it refuses for one of the new plan-wide reasons. The refusals it gave before have the words they had.
+
+Unchanged
+
+- Plans, approved files, rules files and receipts from 0.1.0, 0.2.0 and 0.3.0 read as before, and `undo` works from every older receipt. A run with no `agent` column and no receipts folder writes a receipt with the keys it had in 0.3.0, and prints what it printed.
+- The exit codes mean what they meant. `--json` output has new keys only for a plan that names an agent, a run into a receipts folder, or rules with `max_records_per_day`.
+
+What these do not prove, in short. The limit holds only if the receipts are kept in the folder, and deleting them defeats it. A chain shows a change behind the newest receipt, not that the newest receipts are still there, and it helps only if the newest hash is kept where the folder's editor cannot write. A name in a file is not proof of identity. README and SECURITY.md say this in full.
+
 ## 0.3.0 (2026-12-30)
 
 A large plan can now need two approvers, and a run that cannot finish no longer leaves a changed file without its receipt.
