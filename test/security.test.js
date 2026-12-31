@@ -101,7 +101,7 @@ test("only the command line file touches the file system, and it has exactly one
   // taken, and one delete, both of the lock file's own name and nothing else.
   const locker = functions.filter((block) => /^function lockFolder\(/.test(block));
   assert.equal(locker.length, 1);
-  assert.deepEqual(locker[0].match(/fs\.\w+\([^,)]+/g), ["fs.writeFileSync(lock", "fs.unlinkSync(lock"]);
+  assert.deepEqual(locker[0].match(/fs\.\w+\([^,)]+/g), ["fs.lstatSync(lock", "fs.writeFileSync(lock", "fs.unlinkSync(lock"]);
   assert.match(locker[0], /const lock = path\.join\(folder, LOCK_NAME\);/);
   assert.equal((locker[0].match(/\block = /g) || []).length, 1);
   assert.match(locker[0], /fs\.writeFileSync\(lock, [^\n]*\{ flag: "wx", mode: 0o600 \}\);/);
