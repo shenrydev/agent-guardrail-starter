@@ -3,9 +3,11 @@
 
 const { run } = require("../lib/cli.js");
 
-// Piping into a program that stops reading early, such as "head", is not an error.
+// Piping into a program that stops reading early, such as "head", is not an
+// error, and it does not change the answer: the process ends with the exit
+// code of the command, so a failed check stays a failed check.
 process.stdout.on("error", (error) => {
-  if (error.code === "EPIPE") process.exit(0);
+  if (error.code === "EPIPE") process.exit(typeof process.exitCode === "number" ? process.exitCode : 0);
   throw error;
 });
 

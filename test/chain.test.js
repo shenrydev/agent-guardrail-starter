@@ -59,7 +59,7 @@ test("each receipt saved into a receipts folder names the SHA-256 of the one bef
   assert.match(walked.out, /^Receipts: 4\nChained: 4\nNot chained: 0\n\nResult: intact\. Each chained receipt names the one before it, back to the first\.$/m);
   assert.match(walked.out, new RegExp(`^Newest SHA-256: ${model.receipt.sha256}$`, "m"));
   // It says what it cannot show.
-  assert.match(walked.out, /What it cannot show: that the newest receipts are all still here\. Someone who can write to this folder can remove the last ones, or write a whole new chain\./);
+  assert.match(walked.out, /What it cannot show: that the newest receipts are all still here, or that the newest one was not edited\. Someone who can write to this folder can remove the last ones, edit the newest one in place, or write a whole new chain\./);
 });
 
 test("a receipt from the folder still reverses its run, byte for byte", (t) => {

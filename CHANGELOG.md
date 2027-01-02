@@ -9,6 +9,9 @@ Fixed
 - Runs of `apply` started at the same moment against one receipts folder could all count the same receipts and all go through, so `max_records_per_day` could be passed and the chain broken. `apply --receipts-folder` now takes a lock file in the folder, `.guardrail.lock`, before it counts and removes it when the run ends. A run that finds the lock is refused with exit code 1, and with `--json`, `refused` is `receipts_folder_locked`. A run that was killed leaves the file behind: delete it by hand once no `apply` is going. A dry run, `check` and `verify-chain` take no lock.
 - `apply` wrote a receipt into a folder that already held 10,000, after which every command refused the folder. It now stops with exit code 2 before anything is written, and says to start a new folder.
 - `apply --out` could name a file inside the receipts folder, and a changed CSV saved there under a name ending in `.json` broke the folder. Such an output is now refused with exit code 2.
+- `undo --out` and `init --out` could name a file inside a receipts folder, after which `verify-chain` reported a broken chain and every `apply` was refused. Every command that writes now refuses an output that would land in a folder holding `.guardrail.lock` or a file named `receipt-*.json`, with exit code 2, and `undo` refuses the folder of a chained receipt it is given. The only file added to such a folder is the receipt of `apply --receipts-folder`.
+- With the output piped into a program that stopped reading early, such as `head -c 0`, the process ended with exit code 0 whatever the command found. It now ends with the exit code of the command, so a failed check stays 1.
+- `verify-chain`, the README and SECURITY.md said the newest receipt could be removed without the chain showing it. It can also be edited in place, and they now say so. `--head` with a hash you noted shows both.
 
 Changed
 
