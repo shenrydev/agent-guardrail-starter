@@ -281,6 +281,8 @@ test("the README lists every other tool of the series, gives no count of them, a
     ["Call Transcript to CRM Notes", "call-transcript-to-crm-notes", "call-transcript-to-crm-notes"],
     ["Sales Capacity Planner", "sales-capacity-planner", "sales-capacity-planner"],
     ["CAC Payback and LTV Calculator", "cac-payback-ltv-calculator", "cac-payback-ltv-calculator"],    ["Sales Commission Calculator", "sales-commission-calculator", "sales-commission-calculator"],
+    ["Discount Impact Calculator", "discount-impact-calculator", "discount-impact-calculator"],
+    ["Outbound Math Calculator", "outbound-math-calculator", "outbound-math-calculator"],
   ];
   assert.equal(rows.length, tools.length);
   tools.forEach(([name, page, repo], index) => {
@@ -297,7 +299,9 @@ test("the README lists every other tool of the series, gives no count of them, a
 test("the documents sell nothing and name no model or AI vendor of their own", () => {
   ["README.md", "SECURITY.md", "CHANGELOG.md", "CONTRIBUTING.md", "skills/safe-crm-changes/SKILL.md"].forEach((name) => {
     const text = read(name);
-    assert.doesNotMatch(text, /pricing|\$\d|hire me|book a call|free trial|discount/i, name);
+    // The table of other tools names the Discount Impact Calculator. That one row, word for word, is set aside, and the word stays refused everywhere else.
+    const toolRow = "| [Discount Impact Calculator](https://seankhenry.com/tools/discount-impact-calculator) | What a discount does to margin per deal and how many more deals it takes to make the same total margin, with the working shown line by line. Runs in the browser. | [Source](https://github.com/shenrydev/discount-impact-calculator) |";
+    assert.doesNotMatch(name === "README.md" ? text.replace(toolRow, "") : text, /pricing|\$\d|hire me|book a call|free trial|discount/i, name);
     // The tools table names one other tool of the series by its full title.
     assert.doesNotMatch(text.replace(/RevOps Plugin for Claude Code|RevOpspluginforClaudeCode/g, ""), /claude|anthropic|openai|chatgpt|gemini/i, name);
   });
